@@ -56,6 +56,8 @@ std::atomic<double> suppressUntil{0.0};
 std::atomic<uintptr_t> dGui{0}, dBar{0};
 std::atomic<int> dFrozenMs{0};
 std::atomic<bool> frozenPress{false};
+std::atomic<int> dSlipState{0}, dSlipArmed{0}, dSlipOutsideMs{0}, dProgressPct{-1};
+std::atomic<unsigned long long> dSlips{0}, dSlipAborts{0};
 
 long long monoMs() {
     using clock = std::chrono::steady_clock;
@@ -408,6 +410,22 @@ void readSigValues(const ReelTarget& t, ReelSig& out) {
     }
 }
 
+// Catch progress 0..1. The game fills the progress bar through Size.X.Scale,
+// so read its width against the progress box, like readSigValues does.
+// Returns -1 when the progress bar cannot be read.
+double progressValue(const ReelTarget& t) {
+    if (!t.progress || !memory::valid(t.progress))
+        return -1.0;
+    visual::Vec2 size{}, box{};
+    double value = 0.0;
+    if (t.progressBox && prop::size(t.progress, size) && prop::size(t.progressBox, box) && box.x > 4.0f &&
+        std::isfinite(size.x))
+        value = static_cast<double>(size.x) / box.x;
+    else if (!scaleWVal(t.progress, value) || !std::isfinite(value))
+        return -1.0;
+    return std::clamp(value, 0.0, 1.0);
+}
+
 bool valsMoved(const ReelSig& a, const ReelSig& b) {
     auto moved = [](double x, double y, double eps) {
         return std::isfinite(x) && std::isfinite(y) && std::fabs(x - y) > eps;
@@ -625,8 +643,10 @@ constexpr double kSlipStartProgress = 0.50;
 constexpr double kSlipEndProgress = 0.90;
 constexpr double kSlipAbortProgress = 0.25;
 
+enum class SlipPhase { Idle, Active, Done };
+
 struct SlipState {
-    int state = 0; // 0 = waiting, 1 = bar off the fish, 2 = done
+    SlipPhase phase = SlipPhase::Idle;
     bool allow = false;
     double activeSec = 0;
     double outsideSec = 0;
@@ -635,22 +655,39 @@ SlipState slip;
 std::atomic<double> slipSizeStore{0.0};
 std::atomic<double> slipPosStore{0.5};
 
-void endSlip() {
-    if (slip.state == 1)
-        slip.state = 2;
-    slipSizeStore.store(0.0);
+// Publish the big fishbar override: shrink the bar and park it on the far
+// side of the fish. Size goes last because extras reads size > 0 as valid.
+void publishSlip(double fishP, bool bigBar, int bigBarPct) {
+    double slipSize = std::min(kSlipBarSize, std::max(0.15, bigBarPct / 100.0));
+    slipPosStore.store(fishP < 0.5 ? 1.0 - slipSize * 0.5 : slipSize * 0.5);
+    slipSizeStore.store(bigBar ? slipSize : 0.0);
 }
 
-// Fish icon center outside the player's bar, from the shown GUI rectangles.
+void endSlip(bool missed) {
+    if (slip.phase == SlipPhase::Active) {
+        slip.phase = SlipPhase::Done;
+        if (missed)
+            ++dSlips;
+        else
+            ++dSlipAborts;
+    }
+    slipSizeStore.store(0.0);
+    dSlipOutsideMs.store(0);
+}
+
+// Fish icon fully clear of the player's bar, from the shown GUI rectangles.
+// The game's IsInBar lets the fish center sit half a fish width past the bar
+// edge, so the whole icon must clear the bar before the game counts it out.
 bool fishOutsideBar(uintptr_t fish, uintptr_t player, uintptr_t track) {
     visual::Vec2 fp{}, fs{}, pp{}, ps{}, bp{}, bs{};
     if (!prop::pos(fish, fp) || !prop::size(fish, fs) || !prop::pos(player, pp) || !prop::size(player, ps) ||
         !prop::pos(track, bp) || !prop::size(track, bs) || bs.x <= 0 || ps.x <= 0)
         return false;
-    double fishX = (fp.x + fs.x * 0.5 - bp.x) / bs.x;
+    double fishLeft = (fp.x - bp.x) / bs.x;
+    double fishRight = (fp.x + fs.x - bp.x) / bs.x;
     double left = (pp.x - bp.x) / bs.x;
     double right = (pp.x + ps.x - bp.x) / bs.x;
-    return fishX < left - 0.005 || fishX > right + 0.005;
+    return fishRight < left - 0.005 || fishLeft > right + 0.005;
 }
 
 void resetPhys() {
@@ -681,6 +718,10 @@ void resetPhys() {
     metaValid = false;
     slip = {};
     slipSizeStore.store(0.0);
+    dSlipState.store(0);
+    dSlipArmed.store(0);
+    dSlipOutsideMs.store(0);
+    dProgressPct.store(-1);
 }
 
 bool predictReel(double barP, double barV, double barA, int curDir, double fishP, double fishV, double fishA,
@@ -941,6 +982,7 @@ int run(bool) {
             // Pick whether this catch may lose its Perfect Catch! status.
             int chance = std::clamp(cfg.perfectPct, 0, 100);
             slip.allow = chance < 100 && static_cast<int>(rand01() * 100.0f) < 100 - chance;
+            dSlipArmed.store(slip.allow ? 1 : 0);
             sleepMs(16);
             continue;
         }
@@ -1044,40 +1086,41 @@ int run(bool) {
         }
 
         // Catch progress, 0..1. If it cannot be read, never slip.
-        double catchProgress = 1.0;
-        if (t.progress && memory::valid(t.progress)) {
-            double value = 0.0;
-            if (scaleXVal(t.progress, value) && std::isfinite(value))
-                catchProgress = std::clamp(value, 0.0, 1.0);
+        double catchProgress = progressValue(t);
+        if (catchProgress < 0.0) {
+            catchProgress = 1.0;
+            dProgressPct.store(-1);
+        } else {
+            dProgressPct.store(static_cast<int>(catchProgress * 100.0));
         }
 
         // Forced normal catch: keep the bar off the fish once, then resume.
-        if (slip.state == 1) {
+        if (slip.phase == SlipPhase::Active) {
             slip.activeSec += dt;
             if (catchProgress < kSlipAbortProgress || catchProgress >= kSlipEndProgress ||
                 slip.activeSec >= kSlipMaxSec) {
-                endSlip();
+                endSlip(false);
             } else {
-                double slipSize = std::min(kSlipBarSize, std::max(0.15, cfg.bigBarPct / 100.0));
-                slipSizeStore.store(cfg.bigBar ? slipSize : 0.0);
-                slipPosStore.store(fishP < 0.5 ? 1.0 - slipSize * 0.5 : slipSize * 0.5);
+                publishSlip(fishP, cfg.bigBar, cfg.bigBarPct);
                 if (fishOutsideBar(t.fish, t.player, t.bar))
                     slip.outsideSec += dt;
                 if (slip.outsideSec >= kSlipOutsideSec)
-                    endSlip();
+                    endSlip(true);
+                else
+                    dSlipOutsideMs.store(static_cast<int>(slip.outsideSec * 1000.0));
             }
-        } else if (slip.state == 0 && slip.allow && catchProgress >= kSlipStartProgress &&
+        } else if (slip.phase == SlipPhase::Idle && slip.allow && catchProgress >= kSlipStartProgress &&
             catchProgress < kSlipEndProgress) {
-            slip.state = 1;
+            slip.phase = SlipPhase::Active;
             slip.activeSec = 0;
             slip.outsideSec = 0;
-            double slipSize = std::min(kSlipBarSize, std::max(0.15, cfg.bigBarPct / 100.0));
-            slipSizeStore.store(cfg.bigBar ? slipSize : 0.0);
-            slipPosStore.store(fishP < 0.5 ? 1.0 - slipSize * 0.5 : slipSize * 0.5);
+            dSlipOutsideMs.store(0);
+            publishSlip(fishP, cfg.bigBar, cfg.bigBarPct);
         }
+        dSlipState.store(static_cast<int>(slip.phase));
 
         bool want = false;
-        if (slip.state == 1) {
+        if (slip.phase == SlipPhase::Active) {
             // Steer the bar away from the fish (used when big fishbar is off).
             want = relX(t.fish, t.bar) < relX(t.player, t.bar);
         } else if (barSize < 0.98) {
@@ -1087,7 +1130,7 @@ int run(bool) {
         }
 
         // Pinion's Aria: falling notes and edge catches.
-        if (slip.state != 1 && (pinionRod() || cfg.pinionNoteMode) && t.player && t.bar) {
+        if (slip.phase != SlipPhase::Active && (pinionRod() || cfg.pinionNoteMode) && t.player && t.bar) {
             bool hasCatch = false;
             double catchX = 0, catchD = 0, catchFall = 0;
             visual::Vec2 ppos{}, psz{}, bpos{}, bsz{};
@@ -1142,15 +1185,8 @@ int run(bool) {
             if (std::fabs(fishP - barP) > half + 0.02)
                 phys.perfectDead = true;
 
-            bool gotProg = false;
-            double progVal = 0;
-            if (t.gui) {
-                auto barInner = findChild(t.gui, "bar");
-                auto progress = barInner ? findChild(barInner, "progress") : 0;
-                auto progBar = progress ? findChild(progress, "bar") : 0;
-                if (progBar && scaleXVal(progBar, progVal) && std::isfinite(progVal))
-                    gotProg = true;
-            }
+            double progVal = progressValue(t);
+            bool gotProg = progVal >= 0.0;
             if (gotProg && phys.hasProg) {
                 double rate = (progVal - phys.prog) * 100.0 / std::max(dt, 1.0 / 240.0);
                 if (std::fabs(fishP - barP) <= half)
@@ -1250,12 +1286,15 @@ std::string diag() {
     double last = dLastSaw.load();
     double now = nowSec();
     double seenAge = last > 0 ? now - last : -1.0;
-    char buf[512];
+    char buf[768];
     std::snprintf(buf, sizeof(buf),
-        "{\"found\":%d,\"active\":%s,\"holding\":%s,\"heartbeatAgeMs\":%lld,\"lastSeenAgeSec\":%.2f,\"stillMs\":%d,\"frozenPress\":%s,\"gui\":\"0x%llx\",\"bar\":\"0x%llx\"}",
+        "{\"found\":%d,\"active\":%s,\"holding\":%s,\"heartbeatAgeMs\":%lld,\"lastSeenAgeSec\":%.2f,\"stillMs\":%d,\"frozenPress\":%s,\"gui\":\"0x%llx\",\"bar\":\"0x%llx\","
+        "\"slip\":{\"state\":%d,\"armed\":%s,\"outsideMs\":%d,\"progressPct\":%d,\"slips\":%llu,\"aborts\":%llu,\"overrideSize\":%.2f,\"overridePos\":%.2f}}",
         dFound.load(), activeFlag.load() ? "true" : "false", holdingFlag.load() ? "true" : "false",
         age, seenAge < 0 ? -1.0 : seenAge, dFrozenMs.load(), frozenPress.load() ? "true" : "false",
-        static_cast<unsigned long long>(dGui.load()), static_cast<unsigned long long>(dBar.load()));
+        static_cast<unsigned long long>(dGui.load()), static_cast<unsigned long long>(dBar.load()),
+        dSlipState.load(), dSlipArmed.load() ? "true" : "false", dSlipOutsideMs.load(), dProgressPct.load(),
+        dSlips.load(), dSlipAborts.load(), slipSizeStore.load(), slipPosStore.load());
     return buf;
 }
 
