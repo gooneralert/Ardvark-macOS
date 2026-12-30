@@ -42,6 +42,9 @@ constexpr auto kForcedWindow = std::chrono::milliseconds(2500);
 // The reel bar must stay hidden this long before a shown bar counts as a new
 // reel. It filters one-frame read glitches.
 constexpr auto kHiddenGap = std::chrono::milliseconds(250);
+// A shown reel ends in about 2.5 s. A bar still up this long after its roll
+// belongs to a new reel even if a slow loop pass missed the hidden bar.
+constexpr auto kReelLifetime = std::chrono::milliseconds(4000);
 
 std::atomic<int> dShown{0}, dArmed{0}, dHits{0}, dPatchConfirmed{0}, dPatchFound{0};
 std::atomic<unsigned long long> dRolls{0}, dNormalRolls{0};
@@ -105,8 +108,6 @@ int run(bool) {
             dShown.store(0);
             dArmed.store(0);
             dHits.store(0);
-            dPatchConfirmed.store(0);
-            dPatchFound.store(0);
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
             continue;
         }
@@ -159,7 +160,8 @@ int run(bool) {
         // pass (first setgc scan) cannot roll the same reel twice.
         const bool shown = fisch::reel::barShown();
         if (shown) {
-            const bool newReel = !haveRoll || (hidden && now - hiddenSince >= kHiddenGap);
+            const bool newReel = !haveRoll || (hidden && now - hiddenSince >= kHiddenGap) ||
+                now - rolledAt >= kReelLifetime;
             if (newReel) {
                 armed = fisch::reel::rollNormalCatch(config::current().fisch.perfectPct);
                 haveRoll = true;
