@@ -1,11 +1,11 @@
-<img width="3000" height="1000" alt="Ardvark Banner Image" src="https://github.com/user-attachments/assets/8397ccd0-b4c5-43b0-b83d-edee1cada9ee" />
+<img width="3000" height="1000" alt="Ardvark Banner Image" src="assets/banner.png" />
 
 <div align="center">
   <h1>Ardvark</h1>
   <p>
     <strong>Roblox MacOS External</strong><br>
     ARM64 & X86_64 - version-946bb971ab374656
-    https://discord.gg/urJGFzdA3s
+    https://discord.gg/m35y5DTYdf
   </p>
 </div>
 
@@ -29,13 +29,7 @@
 
 ## Installation
 
-Run the following command in your terminal:
-
-```bash
-curl -fsSL https://noxium.yeenrux.dev/other/install.sh | bash
-```
-
-Or you can, [download the source code](https://github.com/yeenrux/Noxium-Revival/archive/refs/heads/main.zip) and install manually via building.
+[Download the source code](https://github.com/gooneralert/Ardvark-macOS/archive/refs/heads/main.zip) and install it manually by building.
 
 ## Roblox signing
 
@@ -86,5 +80,5 @@ This project's dumper is inspired by [Theo's Rbx Dumper V2](https://git.imtheo.l
 
 <div align="center">
   <strong>REPORT CRASHES TO @yeenrux ON DISCORD OR OPEN AN ISSUE IN THIS REPO!</strong><br>
-  https://discord.gg/urJGFzdA3s
+  https://discord.gg/m35y5DTYdf
 </div>
