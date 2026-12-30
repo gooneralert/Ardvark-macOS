@@ -179,24 +179,58 @@ bool stepRoot(const visual::Vec3& target, float maxStep) {
 
 void applyReel(const config::Data& data) {
     const auto& cfg = data.fisch;
-    double slipSize = reel::slipBarSize();
+    const double slipSize = reel::slipBarSize();
+    const double pct = std::clamp(cfg.bigBarPct, 0, 100);
+    const bool fullBar = slipSize <= 0.0 && cfg.bigBar && pct >= 100.0;
+
+    // Only ReelController minigame tables have progressLocked (StabController
+    // data, harpoon data and library tables do not), so requireAll lists with
+    // it as a matchOnly key touch reel tables only.
+    static bool floorSet = false;
+    if (fullBar) {
+        // A full bar through the game's own minBarSize floor: ReelController
+        // Update does barSize = math.max(barSize, minBarSize), then parks the
+        // bar at 0.5 when barSize >= 1. The fish stays inside the bar on every
+        // frame, so the game never clears the perfect flag on a missed write.
+        // (A rod/fish that adds a minBarSize modifier overwrites the floor, so
+        // those reels still rely on the barSize write and the instant thread.)
+        static const std::vector<luagc::Item> items{
+            {"barSize", false, 1.0, false, false, false},
+            {"barPosition", false, 0.5, false, false, false},
+            {"minBarSize", false, 1.0, false, false, false},
+            {"progressLocked", true, 0.0, false, false, true},
+        };
+        luagc::setgc(items, true);
+        floorSet = true;
+        return;
+    }
+
+    if (floorSet) {
+        // Big bar turned off or a slip started: drop the minBarSize floor.
+        static const std::vector<luagc::Item> items{
+            {"minBarSize", false, 0.0, false, false, false},
+            {"progressLocked", true, 0.0, false, false, true},
+        };
+        luagc::setgc(items, true);
+        floorSet = false;
+    }
+
     if (!cfg.bigBar && slipSize <= 0.0)
         return;
 
     std::vector<luagc::Item> items;
     if (slipSize > 0.0) {
         // Forced normal catch: shrink and park the bar off the fish.
-        items.push_back({"barSize", false, slipSize, false, false});
-        items.push_back({"barPosition", false, reel::slipBarPos(), false, false});
+        items.push_back({"barSize", false, slipSize, false, false, false});
+        items.push_back({"barPosition", false, reel::slipBarPos(), false, false, false});
     } else {
-        double pct = std::clamp(cfg.bigBarPct, 0, 100);
         double size = pct / 100.0;
-        items.push_back({"barSize", false, size, false, false});
+        items.push_back({"barSize", false, size, false, false, false});
         if (size >= 1.0)
-            items.push_back({"barPosition", false, 0.5, false, false});
+            items.push_back({"barPosition", false, 0.5, false, false, false});
     }
-    if (!items.empty())
-        luagc::setgc(items);
+    items.push_back({"progressLocked", true, 0.0, false, false, true});
+    luagc::setgc(items, true);
 }
 
 // ---------------------------------------------------------------------------

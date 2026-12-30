@@ -549,6 +549,7 @@ struct Entry {
     double num = 0;
     bool flag = false;
     bool deep = false;
+    bool matchOnly = false;
     std::vector<Hit> hits;
 };
 
@@ -587,6 +588,7 @@ struct SetCache {
     uptr game = 0;
     bool init = false;
     bool needText = true;
+    bool requireAll = false;
     std::vector<uptr> globals;
     std::vector<Entry> entries;
     std::unordered_map<uptr, int> ptrToItem;
@@ -608,7 +610,8 @@ bool sameItems(const std::vector<Entry>& entries, const std::vector<Item>& items
     for (size_t i = 0; i < items.size(); ++i) {
         const Entry& e = entries[i];
         const Item& it = items[i];
-        if (e.key != it.key || e.isBool != it.isBool || e.flag != it.flag || e.deep != it.deep)
+        if (e.key != it.key || e.isBool != it.isBool || e.flag != it.flag || e.deep != it.deep ||
+            e.matchOnly != it.matchOnly)
             return false;
         if (!it.isBool && e.num != it.num)
             return false;
@@ -709,6 +712,24 @@ void removePageHits(SetCache& c, uptr page) {
         else
             ++it;
     }
+}
+
+// True when the table has a valid hit for every item of the list. Always true
+// for plain lists; in requireAll mode a table with only some of the keys keeps
+// getting watched so keys added right after creation are picked up.
+bool tableComplete(const SetCache& c, uptr table) {
+    if (!c.requireAll)
+        return true;
+    size_t matched = 0;
+    for (const Entry& e : c.entries) {
+        for (const Hit& h : e.hits) {
+            if (h.table == table) {
+                ++matched;
+                break;
+            }
+        }
+    }
+    return matched == c.entries.size();
 }
 
 // New tables are watched for a short time so a table that is created empty
@@ -908,11 +929,12 @@ int scanTable(SetCache& c, const std::vector<Item>& items, uptr tableAddr, uptr 
     return found;
 }
 
-void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, uptr game) {
+void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, uptr game, bool requireAll) {
     c = SetCache{};
     c.pid = pid;
     c.base = base;
     c.game = game;
+    c.requireAll = requireAll;
     for (const Item& item : items) {
         Entry e;
         e.key = item.key;
@@ -920,8 +942,11 @@ void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, 
         e.num = item.num;
         e.flag = item.flag;
         e.deep = item.deep;
+        e.matchOnly = item.matchOnly;
         c.entries.push_back(std::move(e));
     }
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
     c.globals = globals();
     c.lastFull = std::chrono::steady_clock::now();
     c.lastBfs = c.lastFull;
@@ -963,8 +988,11 @@ void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, 
             const uint8_t tt = b[Offsets::LuauObject::tt];
             if (tt == ttString)
                 collectKeyString(c, items, addr, b, pg.block);
-            if (tt == ttTable)
-                scanTable(c, items, addr, pg.addr, b, true, &textCache, false);
+            if (tt == ttTable) {
+                const size_t found = scanTable(c, items, addr, pg.addr, b, true, &textCache, false);
+                if (c.requireAll && found > 0 && !tableComplete(c, addr))
+                    addWatch(c, addr, pg.addr, b, nowMs);
+            }
         }
         PageHdr after{};
         if (beforeOk && readHdr(pg.addr, after) && after.block == 0x30 && pageSig(before) == pageSig(after)) {
@@ -979,6 +1007,18 @@ void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, 
 int validateAndWrite(SetCache& c, const std::vector<Item>& items, int64_t nowMs) {
     int valid = 0;
     std::vector<uptr> deadTables;
+    auto writeSlot = [](const Hit& h, const Item& it) {
+        if (it.isBool) {
+            uint32_t cur = 0;
+            const uint32_t want = it.flag ? 1u : 0u;
+            if (readBytes(h.slot, &cur, sizeof(cur)) && (cur != 0) != (want != 0))
+                writeBytes(h.slot, &want, sizeof(want));
+        } else {
+            double cur = 0;
+            if (readBytes(h.slot, &cur, sizeof(cur)) && std::memcmp(&cur, &it.num, 8) != 0)
+                writeBytes(h.slot, &it.num, sizeof(it.num));
+        }
+    };
     for (size_t i = 0; i < c.entries.size() && i < items.size(); ++i) {
         const Item& it = items[i];
         auto& hits = c.entries[i].hits;
@@ -1021,22 +1061,32 @@ int validateAndWrite(SetCache& c, const std::vector<Item>& items, int64_t nowMs)
                     deadTables.push_back(h.table);
                 continue;
             }
-            if (it.isBool) {
-                uint32_t cur = 0;
-                std::memcpy(&cur, node, 4);
-                const uint32_t want = it.flag ? 1u : 0u;
-                if ((cur != 0) != (want != 0))
-                    writeBytes(h.slot, &want, sizeof(want));
-            } else {
-                double cur = 0;
-                std::memcpy(&cur, node, 8);
-                if (std::memcmp(&cur, &it.num, 8) != 0)
-                    writeBytes(h.slot, &it.num, sizeof(it.num));
+            if (!c.requireAll) {
+                writeSlot(h, it);
+                ++valid;
             }
             hits[keep++] = h;
-            ++valid;
         }
         hits.resize(keep);
+    }
+    if (c.requireAll) {
+        // Only tables that matched every key of the list get written.
+        std::unordered_map<uptr, size_t> counts;
+        for (const Entry& e : c.entries)
+            for (const Hit& h : e.hits)
+                ++counts[h.table];
+        const size_t need = c.entries.size();
+        for (size_t i = 0; i < c.entries.size() && i < items.size(); ++i) {
+            if (c.entries[i].matchOnly)
+                continue;
+            const Item& it = items[i];
+            for (const Hit& h : c.entries[i].hits) {
+                if (!h.table || counts[h.table] != need)
+                    continue;
+                writeSlot(h, it);
+                ++valid;
+            }
+        }
     }
     std::unordered_set<uptr> seen;
     for (uptr table : deadTables) {
@@ -1047,7 +1097,7 @@ int validateAndWrite(SetCache& c, const std::vector<Item>& items, int64_t nowMs)
             continue;
         removeTableHits(c, table);
         const size_t found = scanTable(c, items, table, 0, b, c.needText, nullptr, true);
-        if (!found)
+        if (!found || !tableComplete(c, table))
             addWatch(c, table, 0, b, nowMs);
     }
     return valid;
@@ -1234,7 +1284,7 @@ int incremental(SetCache& c, const std::vector<Item>& items, int64_t nowMs) {
             removeTableHits(c, addr);
             c.watch.erase(addr);
             const size_t found = scanTable(c, items, addr, p, b, c.needText, nullptr, true);
-            if (!found)
+            if (!found || !tableComplete(c, addr))
                 addWatch(c, addr, p, b, nowMs);
         }
         ++it;
@@ -1276,7 +1326,7 @@ int incremental(SetCache& c, const std::vector<Item>& items, int64_t nowMs) {
         w.expires = nowMs + 1200;
         removeTableHits(c, w.table);
         const size_t found = scanTable(c, items, w.table, w.page, b, true, nullptr, true);
-        if (found) {
+        if (found && tableComplete(c, w.table)) {
             it = c.watch.erase(it);
             continue;
         }
@@ -1290,7 +1340,7 @@ int incremental(SetCache& c, const std::vector<Item>& items, int64_t nowMs) {
 
 } // namespace
 
-int setgc(const std::vector<Item>& items) {
+int setgc(const std::vector<Item>& items, bool requireAll) {
     if (items.empty())
         return 0;
 
@@ -1307,16 +1357,17 @@ int setgc(const std::vector<Item>& items) {
 
     SetCache* cache = nullptr;
     for (SetCache& c : setCaches) {
-        if (sameItems(c.entries, items)) {
+        if (c.requireAll == requireAll && sameItems(c.entries, items)) {
             cache = &c;
             break;
         }
     }
     if (!cache) {
-        // Fisch keeps several small item lists (big bar, slip override, instant
-        // speed, instant perfect flag). Leave room for all of them so a list is
-        // not evicted and rebuilt from scratch.
-        constexpr size_t kMaxCaches = 8;
+        // Fisch keeps several small item lists (big bar full/partial/slip, the
+        // minBarSize floor reset, instant speed, instant perfect true/false).
+        // Leave room for all of them so a live list is not evicted and rebuilt
+        // with a full heap scan.
+        constexpr size_t kMaxCaches = 12;
         if (setCaches.size() >= kMaxCaches)
             setCaches.erase(setCaches.begin());
         setCaches.emplace_back();
@@ -1326,7 +1377,7 @@ int setgc(const std::vector<Item>& items) {
     const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     if (!cache->init) {
-        rebuild(*cache, items, pid, base, game);
+        rebuild(*cache, items, pid, base, game, requireAll);
         if (cache->globals.empty())
             return 0;
         return validateAndWrite(*cache, items, nowMs);
@@ -1334,14 +1385,14 @@ int setgc(const std::vector<Item>& items) {
     if (cache->globals.empty()) {
         if (std::chrono::steady_clock::now() - cache->lastFull < std::chrono::milliseconds(500))
             return 0;
-        rebuild(*cache, items, pid, base, game);
+        rebuild(*cache, items, pid, base, game, requireAll);
         if (cache->globals.empty())
             return 0;
         return validateAndWrite(*cache, items, nowMs);
     }
     const int result = incremental(*cache, items, nowMs);
     if (result < 0) {
-        rebuild(*cache, items, pid, base, game);
+        rebuild(*cache, items, pid, base, game, requireAll);
         if (cache->globals.empty())
             return 0;
         return validateAndWrite(*cache, items, nowMs);

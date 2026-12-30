@@ -500,6 +500,8 @@ struct Item {
     // For table values stored under key: zero the recoil impulse inside them
     // instead of writing a value to the key.
     bool deep = false;
+    // With setgc(items, true): match this key but do not write it.
+    bool matchOnly = false;
 };
 
 struct Constant {
@@ -508,7 +510,10 @@ struct Constant {
     double number = 0;
 };
 
-int setgc(const std::vector<Item>& items);
+// Writes each item to every table that has its key. With requireAll, a table
+// is written only when every item key matched it (matchOnly keys only count
+// for the match). Returns the number of values written.
+int setgc(const std::vector<Item>& items, bool requireAll = false);
 
 // Replace one numeric constant in every Luau function prototype whose
 // constant table contains pattern in order. Pattern[replaceIndex] must be a

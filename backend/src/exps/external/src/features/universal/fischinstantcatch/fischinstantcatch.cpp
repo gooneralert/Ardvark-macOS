@@ -21,24 +21,20 @@
 // 2. The fast incremental setgc loop still writes progressefficiency = 5000 to
 //    minigame tables that already exist (casts started before the patch), so
 //    an already running cast is covered too.
-// 3. Perfect catch chance. An instant reel ends on its first update, before
-//    the fish can leave the bar, so every catch would count as a Perfect
-//    Catch!. The Lua script this port is based on (FischMego.luau) had the
-//    same result and no roll for a normal catch: its instant reel wrote
-//    reel.perfect = true. Here each shown reel is rolled once against the
-//    perfect catch chance slider (fisch.perfect_pct). For a normal catch the
-//    reel object's boolean `perfect` field is set to false through setgc
-//    while that reel is up. It is the flag the game sends with the catch
-//    result, and the field the original script wrote true.
+// 3. Perfect catch chance. Each shown reel is rolled once against the perfect
+//    catch chance slider (fisch.perfect_pct). While that reel is up, its
+//    boolean `perfect` field is set to the rolled value through setgc (true
+//    for a perfect catch, false for a normal catch). That field is the flag
+//    the game sends with the catch result (the original FischMego.luau script
+//    wrote it true). Writing true again every pass also replaces the false the
+//    game sets when its own fish-outside-bar check (ReelController Minigame
+//    Tick, or the legacy reel loop) runs during the instant catch.
 namespace fischinstantcatch {
 
 namespace {
 
 constexpr double kSpeed = 5000.0;
 
-// An instant reel ends about 1.2 s after its bar is shown, and the perfect
-// flag stays false once written, so the write window closes after a while.
-constexpr auto kForcedWindow = std::chrono::milliseconds(2500);
 // The reel bar must stay hidden this long before a shown bar counts as a new
 // reel. It filters one-frame read glitches.
 constexpr auto kHiddenGap = std::chrono::milliseconds(250);
@@ -82,8 +78,16 @@ int run(bool) {
     const std::vector<luagc::Item> speedItems{
         {"progressefficiency", false, kSpeed, false, false},
     };
-    const std::vector<luagc::Item> perfectItems{
-        {"perfect", true, 0.0, false, false},
+    // ReelController data tables are the only tables with progressLocked (stab
+    // and harpoon data, the MultiFish whitelist and library tables lack it), so
+    // requireAll keeps these writes off every other table with a `perfect` key.
+    const std::vector<luagc::Item> perfectFalseItems{
+        {"perfect", true, 0.0, false, false, false},
+        {"progressLocked", true, 0.0, false, false, true},
+    };
+    const std::vector<luagc::Item> perfectTrueItems{
+        {"perfect", true, 0.0, true, false, false},
+        {"progressLocked", true, 0.0, false, false, true},
     };
 
     pid_t patchPid = 0;
@@ -182,8 +186,8 @@ int run(bool) {
         dArmed.store(armed ? 1 : 0);
 
         luagc::setgc(speedItems);
-        if (shown && armed && now - rolledAt < kForcedWindow)
-            dHits.store(luagc::setgc(perfectItems));
+        if (shown)
+            dHits.store(luagc::setgc(armed ? perfectFalseItems : perfectTrueItems, true));
         else
             dHits.store(0);
 
