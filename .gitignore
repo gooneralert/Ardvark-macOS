@@ -1,0 +1,32 @@
+.DS_Store
+
+# Local tool folders
+.freebuff/
+.cloud-attachments/
+
+# Build output
+backend/build/
+backend/archive/
+dumper/build/
+dumper/build-*/
+dumper/offsets.hpp
+dumper/*.tmp
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/src-tauri/target/
+frontend/src-tauri/gen/schemas/
+launcher/src-tauri/target/
+launcher/src-tauri/gen/schemas/
+*.log
+
+# Built app bundles (made by ./bundle.sh)
+Ardvark.app/
+Ardvark Launcher.app/
+
+# Local-only reference and backup copies
+reference/
+dumper-backup-*/
+
+.vscode/*
+.lh/

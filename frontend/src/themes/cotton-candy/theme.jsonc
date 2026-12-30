@@ -1,0 +1,27 @@
+{
+    "name": "Cotton Candy",
+    "author": "ardvark",
+    "type": "light",
+    "identifier": "cotton-candy",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #fff2fb 0%, #f2f7ff 52%, #f8efff 100%)",
+            "border": "linear-gradient(180deg, #ffa8d4 0%, #a9ccff 50%, #c9a8ff 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#3a2a55",
+        "text-black": "#ffffff",
+        "stroke": "#dcc4ea",
+        "hover": "#e066b52b",
+        "divider": "#8a63d126",
+        "accent": "#d1347e",
+        "accent-stroke": "#ff6fb5",
+        "button-stroke": "#ff9bd4"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #fffafd 0%, #f1f5ff 100%)",
+        "tb-button": "linear-gradient(180deg, #c9348e 0%, #7649ef 100%)",
+        "button": "linear-gradient(180deg, #d1347e 0%, #6f47ea 100%)"
+    }
+}

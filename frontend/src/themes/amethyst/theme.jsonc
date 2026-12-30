@@ -1,0 +1,27 @@
+{
+    "name": "Amethyst",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "amethyst",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #140a26 0%, #1f0f3a 48%, #170b2d 100%)",
+            "border": "linear-gradient(180deg, #5a339c 0%, #9d6bff 48%, #c77ae0 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#f4edff",
+        "text-black": "#140922",
+        "stroke": "#40265f",
+        "hover": "#9d6bff26",
+        "divider": "#c4a8ff26",
+        "accent": "#9d6bff",
+        "accent-stroke": "#c19bff",
+        "button-stroke": "#e3d0ff"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #26133f 0%, #180c2c 100%)",
+        "tb-button": "linear-gradient(180deg, #cdb0ff 0%, #9a68f8 100%)",
+        "button": "linear-gradient(180deg, #d6bcff 0%, #9d6bff 100%)"
+    }
+}

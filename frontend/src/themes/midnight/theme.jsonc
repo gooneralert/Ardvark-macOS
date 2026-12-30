@@ -1,0 +1,27 @@
+{
+    "name": "Midnight",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "midnight",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #0b1334 0%, #0a112a 42%, #060a18 100%)",
+            "border": "linear-gradient(180deg, #6f8ef0 0%, #2c3d78 38%, #152049 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#e8eeff",
+        "text-black": "#0a1330",
+        "stroke": "#2a3763",
+        "hover": "#8caaff24",
+        "divider": "#aabfff26",
+        "accent": "#5b8cff",
+        "accent-stroke": "#86adff",
+        "button-stroke": "#b6c8ff"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #182246 0%, #111a3a 55%, #0e1530 100%)",
+        "tb-button": "linear-gradient(180deg, #d2e0ff 0%, #9bb4ff 100%)",
+        "button": "linear-gradient(180deg, #dbe6ff 0%, #a9c0ff 55%, #7f9bf0 100%)"
+    }
+}

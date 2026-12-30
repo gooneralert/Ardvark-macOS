@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Ardvark Launcher</title>
+    <link rel="stylesheet" href="launcher.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region>
+          <span class="brand-mark" data-tauri-drag-region aria-hidden="true">
+            <svg viewBox="0 0 34 34" aria-hidden="true">
+              <rect width="34" height="34" rx="9" fill="#f7f7f8" />
+              <path
+                d="M14.9 7.2H19.1L26.6 26.8H23.1L21.45 23.15H12.55L10.9 26.8H7.4ZM17 12.8L14.35 19.75H19.65Z"
+                fill="#121215"
+                fill-rule="evenodd"
+              />
+            </svg>
+          </span>
+          <span class="wordmark" data-tauri-drag-region>Ardvark</span>
+          <span class="tag" data-tauri-drag-region>Launcher</span>
+        </div>
+        <div class="topbar-right" data-tauri-drag-region>
+          <span class="preview-badge" id="previewBadge" hidden>Preview</span>
+          <span class="top-status" id="topStatus" data-tone="good" aria-live="polite" data-tauri-drag-region hidden>
+            <svg class="status-icon status-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.1 8.5 6.4 11.8 12.9 4.7" />
+            </svg>
+            <svg class="status-icon status-warn" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.1" />
+              <path d="M8 4.6v4" />
+              <circle cx="8" cy="11.1" r="0.7" fill="currentColor" stroke="none" />
+            </svg>
+            <span id="topStatusText" data-tauri-drag-region></span>
+          </span>
+        </div>
+      </header>
+
+      <main class="content">
+        <section class="section" aria-labelledby="installsTitle">
+          <div class="section-head">
+            <h2 class="section-title" id="installsTitle">
+              Installs
+              <span class="section-count" id="countBadge" hidden></span>
+            </h2>
+            <button type="button" class="icon-btn" id="refreshBtn" aria-label="Refresh installs" title="Refresh">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13 8a5 5 0 1 1-1.46-3.54" />
+                <path d="M13 2.8v2.9h-2.9" />
+              </svg>
+            </button>
+          </div>
+          <div class="panel">
+            <ul class="list install-list" id="installList"></ul>
+          </div>
+        </section>
+
+        <section class="section" id="permissionsPanel" aria-labelledby="permissionsTitle" hidden>
+          <div class="section-head">
+            <h2 class="section-title" id="permissionsTitle">Permissions</h2>
+          </div>
+          <div class="panel">
+            <ul class="list" id="permissionList"></ul>
+          </div>
+        </section>
+
+        <p class="message" id="message" role="status" aria-live="polite" data-tone="idle">
+          <span class="message-text" id="messageText">Checking Roblox installs...</span>
+        </p>
+      </main>
+
+      <footer class="actions">
+        <button type="button" class="btn" id="signBtn" aria-busy="false">
+          <span class="btn-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5.3" cy="10.7" r="2.7" />
+              <path d="m7.3 8.8 6-6" />
+              <path d="m10.7 5.4 1.9 1.9" />
+              <path d="m12.3 3.8 1.8 1.8" />
+            </svg>
+          </span>
+          <span class="btn-label" id="signLabel">Sign Roblox</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="btn is-primary" id="launchBtn" aria-busy="false">
+          <span class="btn-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M5.2 3.5c0-.8.9-1.3 1.6-.9l6.6 4.5c.6.4.6 1.3 0 1.7l-6.6 4.5c-.7.4-1.6-.1-1.6-.9V3.5Z" />
+            </svg>
+          </span>
+          <span class="btn-label" id="launchLabel">Launch Ardvark</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </footer>
+    </div>
+    <script src="launcher.js"></script>
+  </body>
+</html>

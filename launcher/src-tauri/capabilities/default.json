@@ -1,0 +1,9 @@
+{
+  "identifier": "default",
+  "description": "Default capability for the Ardvark Launcher window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging"
+  ]
+}

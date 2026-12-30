@@ -1,0 +1,27 @@
+{
+    "name": "Aurora",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "aurora",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #07171c 0%, #0a2027 48%, #07111a 100%)",
+            "border": "linear-gradient(135deg, #3fd6a8 0%, #3aa8e8 50%, #8a6be8 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#ecfff8",
+        "text-black": "#042019",
+        "stroke": "#23424a",
+        "hover": "#78f0c824",
+        "divider": "#8ce6d226",
+        "accent": "#4be3b0",
+        "accent-stroke": "#7ff5cd",
+        "button-stroke": "#c2ffea"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #132b31 0%, #0a1a20 100%)",
+        "tb-button": "linear-gradient(180deg, #9bf8d8 0%, #45dcb0 100%)",
+        "button": "linear-gradient(180deg, #a8fbe0 0%, #4be3b0 62%, #35d0a4 100%)"
+    }
+}

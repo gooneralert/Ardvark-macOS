@@ -1,0 +1,27 @@
+{
+    "name": "Graphite",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "graphite",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #121419 0%, #1a1d24 48%, #0d0f13 100%)",
+            "border": "linear-gradient(180deg, #596375 0%, #343a46 50%, #1f232b 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#f1f3f7",
+        "text-black": "#14161b",
+        "stroke": "#3b414e",
+        "hover": "#cfdaee26",
+        "divider": "#c4d0e624",
+        "accent": "#93aac9",
+        "accent-stroke": "#c2d2e8",
+        "button-stroke": "#dbe1eb"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #232731 0%, #181b21 100%)",
+        "tb-button": "linear-gradient(180deg, #eef1f6 0%, #b8bfcc 100%)",
+        "button": "linear-gradient(180deg, #f5f7fa 0%, #c6ccd8 100%)"
+    }
+}

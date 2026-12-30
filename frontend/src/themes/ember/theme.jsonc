@@ -1,0 +1,27 @@
+{
+    "name": "Ember",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "ember",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #1c100d 0%, #150c0a 62%, #2a120b 100%)",
+            "border": "linear-gradient(180deg, #c25a2e 0%, #6a3020 45%, #2f1712 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#fff2e8",
+        "text-black": "#2b1106",
+        "stroke": "#4d3027",
+        "hover": "#ff8a4a2e",
+        "divider": "#ffb07826",
+        "accent": "#ff6b35",
+        "accent-stroke": "#ff9a62",
+        "button-stroke": "#ffd0a3"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #261612 0%, #180d0b 100%)",
+        "tb-button": "linear-gradient(180deg, #ffb37a 0%, #ff6b35 100%)",
+        "button": "linear-gradient(180deg, #ffc082 0%, #ff8a4a 55%, #ff6b35 100%)"
+    }
+}

@@ -1,0 +1,27 @@
+{
+    "name": "Sakura",
+    "author": "ardvark",
+    "type": "light",
+    "identifier": "sakura",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #fff8fa 0%, #fff0f4 45%, #fadce7 100%)",
+            "border": "linear-gradient(180deg, #ef9fba 0%, #f7c8b9 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#3a2530",
+        "text-black": "#fff8fb",
+        "stroke": "#dfaabf",
+        "hover": "#e85d8a2b",
+        "divider": "#c94a7626",
+        "accent": "#d64272",
+        "accent-stroke": "#ed6b97",
+        "button-stroke": "#f6b3c9"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #fffafc 0%, #ffe4ec 100%)",
+        "tb-button": "linear-gradient(180deg, #cb3b6e 0%, #ab2655 100%)",
+        "button": "linear-gradient(180deg, #c93a6b 0%, #a62452 100%)"
+    }
+}

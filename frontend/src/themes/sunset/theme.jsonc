@@ -1,0 +1,27 @@
+{
+    "name": "Sunset",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "sunset",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #1b0f2f 0%, #2a1339 40%, #3b1a32 72%, #4a2026 100%)",
+            "border": "linear-gradient(180deg, #f08a6e 0%, #b84d7a 50%, #6a3a8a 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#fff1e6",
+        "text-black": "#2b1208",
+        "stroke": "#5b3352",
+        "hover": "#ff8f7033",
+        "divider": "#ffc4a82b",
+        "accent": "#ff7a59",
+        "accent-stroke": "#ffa07a",
+        "button-stroke": "#ffe0bf"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #2c1836 0%, #21112a 100%)",
+        "tb-button": "linear-gradient(180deg, #ffd0a0 0%, #ff8a62 100%)",
+        "button": "linear-gradient(180deg, #ffc792 0%, #ff7a59 100%)"
+    }
+}

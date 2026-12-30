@@ -1,0 +1,27 @@
+{
+    "name": "Synthwave",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "synthwave",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #ff3fb424 0%, #ff3fb400 38%), linear-gradient(180deg, #1a0a33 0%, #261046 45%, #120722 100%)",
+            "border": "linear-gradient(135deg, #ff3fb4bf 0%, #8a5cffb3 50%, #3fe7ffbf 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#fff0fb",
+        "text-black": "#ffffff",
+        "stroke": "#5a2f8a",
+        "hover": "#ff5cc02e",
+        "divider": "#3fe7ff29",
+        "accent": "#ff3fb4",
+        "accent-stroke": "#3fe7ff",
+        "button-stroke": "#ff7ad9"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #24103f 0%, #150a2a 100%)",
+        "tb-button": "linear-gradient(180deg, #b02fd0 0%, #6d2fe0 100%)",
+        "button": "linear-gradient(180deg, #c42f9f 0%, #6d2fe0 100%)"
+    }
+}

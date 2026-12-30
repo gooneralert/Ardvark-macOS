@@ -1,0 +1,27 @@
+{
+    "name": "Forest",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "forest",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #0c1f16 0%, #081410 52%, #06100b 100%)",
+            "border": "linear-gradient(180deg, #6fa45f 0%, #2f5c40 38%, #142a1c 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#eefaf1",
+        "text-black": "#062014",
+        "stroke": "#2b4a37",
+        "hover": "#7fe0a026",
+        "divider": "#b8f0c826",
+        "accent": "#4fd486",
+        "accent-stroke": "#7de8a8",
+        "button-stroke": "#c2f8d6"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #132b1e 0%, #0c1e15 100%)",
+        "tb-button": "linear-gradient(180deg, #a8f5c5 0%, #55d98b 100%)",
+        "button": "linear-gradient(180deg, #9af0bd 0%, #4fd486 100%)"
+    }
+}

@@ -1,0 +1,27 @@
+{
+    "name": "Ocean",
+    "author": "ardvark",
+    "type": "dark",
+    "identifier": "ocean",
+    "components": {
+        "background": {
+            "background": "linear-gradient(180deg, #0d3b52 0%, #08293c 42%, #051b28 72%, #03111a 100%)",
+            "border": "linear-gradient(180deg, #3a9fb4 0%, #1b6077 52%, #0d3a4b 100%)"
+        }
+    },
+    "colors": {
+        "text-white": "#e6fbff",
+        "text-black": "#04202a",
+        "stroke": "#245a70",
+        "hover": "#7fe9f029",
+        "divider": "#8fecf224",
+        "accent": "#2ec5d3",
+        "accent-stroke": "#67e8f0",
+        "button-stroke": "#7fe9ea"
+    },
+    "gradients": {
+        "toolbar": "linear-gradient(180deg, #0d2c3f 0%, #08202f 100%)",
+        "tb-button": "linear-gradient(180deg, #93f3ee 0%, #4bd8de 52%, #22b8c8 100%)",
+        "button": "linear-gradient(180deg, #a8f7f2 0%, #5fe0e0 48%, #2ec5d3 100%)"
+    }
+}

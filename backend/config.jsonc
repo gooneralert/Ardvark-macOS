@@ -1,0 +1,353 @@
+// temporary config until the ui is done
+
+/////////////////////////////////////////////
+// here's the list of default keybinds for my config so you don't have to skim through this file
+
+// Toggles:
+// F1 = ESP
+// F2 = Aimbot
+// F3 = Triggerbot
+// F4 = Fly
+// F5 = Freecam
+// F6 = InfJump
+// F7 = Noclip
+// F8 = ClickTP
+
+// Triggers:
+// Right Mouse = Aimbot
+// Control + Left Mouse = ClickTP
+
+// Movement:
+// normal WASD for Fly movement
+// Space = Fly Up
+// Control = Fly Down
+/////////////////////////////////////////////
+
+{
+    "whitelist": {
+        "aimbot_universal": false,
+        "esp_universal": false,
+        "hitboxexpander_universal": false,
+        "radar_universal": false,
+        "players": [],
+        "aimbot": [],
+        "esp": [],
+        "hitboxexpander": []
+    },
+
+    "esp": {
+        "enabled": true,
+        "style": "2D_Box", // "2D_Box", "3D_Box", "2D_Camera", "Engine_Chams"
+        "box": true,
+        "skeleton": false,
+        "tracers": false,
+        "tracer_origin": "Torso", // "Torso", "Camera", "Mouse"
+        "offscreen_arrows": false,
+        "toggle": "F1",
+        "stabilizer": true,
+        "smoothing": true,
+        "friendcheck": false,
+        "allow_localplayer": false,
+        "allow_localplayer_team": false,
+        "humanoids": false,
+        "player_name": true,
+        "health_label": true,
+        "health_bar": true,
+        "distance_limit_max": 0, // if it's 0 then it will be unlimited (in studs btw)
+    },
+
+    "aimbot": {
+        "enabled": false,
+        "toggle": "F2",
+        "trigger": "Right Mouse",
+        "activation": "Hold", // "Hold", "Toggle", "Always"
+        "mode": "Camera", // "Camera", "Mouse", "Silent", "SilentGrab" (silentgrab only works in fling things and people), "PhantomSilent" (only works in phantom forces)
+        "part": "Head", // "Head", "Torso", "ArmL", "ArmR", "LegL", "LegR", "Random", "Most Visible"
+        "closest_to": "Mouse", // "Mouse", "Player", "Hybrid"
+        "sensitivity": 1.0, // mouse aim speed multiplier (0.05 - 20.0)
+        "lock_on": true,
+        "silent_helpers": true, // draw a line, ring and name on the silent aim target
+        "teamcheck": true,
+        "friendcheck": false,
+        "alivecheck": true,
+        "wallcheck": false,
+        "forcefieldcheck": false,
+        "humanoids": false
+    },
+
+    "fovcircle": {
+        "enabled": false,
+        "toggle": "",
+        "radius": 220,
+        "thickness": 2,
+        "fill": true,
+        "fill_transparency": 85,
+        "color": "#ffffff"
+    },
+
+    "radar": {
+        "enabled": false,
+        "toggle": "",
+        "buildings": true,
+        "players": true,
+        "player_glow": true,
+        "allow_localplayer_team": false,
+        "set_roof_opacity": true,
+        "roof_opacity": 20,
+        "humanoids": false,
+        "size": 180,
+        "shape": "Square", // "Square", "Circle"
+        "target_display": "3D_Parts" // "2D_Dot", "3D_Parts"
+    },
+
+    "triggerbot": {
+        "enabled": false,
+        "toggle": "F3",
+        "share_aimbot_checks": false,
+        "teamcheck": true,
+        "friendcheck": false,
+        "alivecheck": true,
+        "wallcheck": true,
+        "forcefieldcheck": false,
+        "delay": 1, // milliseconds
+        "randomized_delay": false,
+        "randomized_delay_range": "1-28",
+        "randomized_reaction_time": false,
+        "randomized_reaction_time_range": "128-210",
+        "humanoids": false
+    },
+
+    "hitsounds": {
+        "enabled": false,
+        "toggle": "",
+        "mode": "Damage", // "Damage", "Shoot"
+        "sound": "Ping", // macOS system sound name from /System/Library/Sounds
+        "volume": 70 // 0 - 100
+    },
+
+    "fly": {
+        "enabled": false,
+        "toggle": "F4",
+        "speed": 100.0,
+        "hover": 3.0,
+        "forward": "W",
+        "left": "A",
+        "back": "S",
+        "right": "D",
+        "up": "Space",
+        "down": "Control"
+    },
+
+    "walkspeed": {
+        "enabled": false,
+        "toggle": "",
+        "speed": 17.6
+    },
+
+    "jumppower": {
+        "enabled": false,
+        "toggle": "",
+        "value": 50
+    },
+
+    "jumpheight": {
+        "enabled": false,
+        "toggle": "",
+        "value": 7.2
+    },
+
+    "usejumppower": {
+        "enabled": false,
+        "toggle": "",
+        "value": false
+    },
+
+    "velocityspeed": {
+        "enabled": false,
+        "toggle": "",
+        "speed": 100.0
+    },
+
+    "freecam": {
+        "enabled": false,
+        "toggle": "F5",
+        "speed": 100.0
+    },
+
+    "infjump": {
+        "enabled": false,
+        "toggle": "F6"
+    },
+
+    "anti_void": {
+        "enabled": false,
+        "toggle": "",
+        "rescue_distance": 100
+    },
+
+    "gravity": {
+        "enabled": false,
+        "toggle": "",
+        "value": 0
+    },
+
+    "fullbright": {
+        "enabled": false,
+        "toggle": ""
+    },
+
+    "fov": {
+        "enabled": false,
+        "toggle": "",
+        "value": 70
+    },
+
+    "nofog": {
+        "enabled": false,
+        "toggle": ""
+    },
+
+    "unlockedcamerazoom": {
+        "enabled": false,
+        "toggle": ""
+    },
+
+    "spectate": {
+        "enabled": false,
+        "toggle": "",
+        "username": ""
+    },
+
+    "clicktp": {
+        "enabled": false,
+        "toggle": "F8",
+        "trigger": "Control + Left Mouse"
+    },
+
+    "hitboxexpander": {
+        "enabled": false,
+        "toggle": "",
+        "size": 4.0,
+        "friendcheck": false,
+        "humanoids": false,
+        "allow_localplayer": false,
+        "allow_localplayer_team": false
+    },
+
+    "noclip": {
+        "enabled": false,
+        "toggle": "F7"
+    },
+
+    "desync": {
+        "enabled": false,
+        "toggle": "",
+        "trigger": "E",
+        "show_position": false
+    },
+
+    "chams": {
+        "style": "Wireframe", // "Wireframe", "Ghost"
+        "color": "Green" // "Red", "Green", "Yellow", "Blue", "Pink", "Cyan", "Normal"
+    },
+
+    "fischinstantcatch": {
+        "enabled": false,
+        "toggle": ""
+    },
+
+    "unlockkills": {
+        "enabled": false,
+        "toggle": ""
+    },
+
+    // Phantom Forces weapon mods (only active in place 292439477)
+    "pfmods": {
+        "sway": false, // remove weapon sway
+        "recoil": false, // no recoil
+        "instant_reload": false, // timescale = 0
+        "aimwalkspeed": false, // aiming walk speed multiplier
+        "aimwalkspeed_mult": 1.0, // 1.0 - 4.0
+        "crosshair": "Off" // "Off", "Small", "No Crosshair"
+    },
+
+    "btools": {
+        "enabled": false,
+        "toggle": "",
+        "tool": "Hammer" // "Hammer", "Grab", "Clone"
+    },
+
+    // Fisch macro (only active in place 16732694052)
+    "fisch": {
+        "enabled": true,
+        "toggle_key": "F",
+        "auto_equip": true,
+        "auto_cast": true,
+        "auto_shake": true,
+        "shake_method": "Enter spam", // "Enter spam", "Click", "Both", "Value your client sends"
+        "shake_delay": 0.08,
+        "auto_reel": true,
+        "reel_only_auto": true,
+        "reel_mode": "Space (default)", // "Space (default)", "Click box"
+        "reel_cps": 20,
+        "tolerance": 40,
+        "rod_slot": "1",
+        "breaks": false,
+        "break_every_h": 2,
+        "break_every_m": 0,
+        "break_every_var": 15,
+        "break_dur_h": 0,
+        "break_dur_m": 10,
+        "break_dur_var": 3,
+        "cast_pct": 100,
+        "cast_var": 0,
+        "gui_inset_y": 0,
+        "cast_wait": 0.5,
+        "cast_wait_var": 0.15,
+        "adjust": false,
+        "adjust_every": 50,
+        "adjust_spread": 25,
+        "click_x": 700,
+        "click_y": 880,
+        "click_w": 1100,
+        "click_h": 90,
+        "pinion_note_mode": false,
+        "pinion_style": "Perfect catch", // "Perfect catch", "Notes"
+        "pinion_risk": 20,
+        "pinion_window": 450,
+        "tranq_rhythm": false,
+        "tranq_lane1": "D",
+        "tranq_lane2": "F",
+        "tranq_lane3": "J",
+        "tranq_lane4": "K",
+        "stellar_auto_click": false,
+        "stellar_ready": 70,
+        "stellar_wait": 100,
+        "stellar_hold": 50,
+        "stellar_gap": 50,
+        "stellar_inset": false,
+        "stellar_off_x": 0,
+        "stellar_off_y": 0,
+        "appraise": false,
+        "appraise_swap": false,
+        "appraise_until": "Mutation", // "Mutation", "Weight"
+        "appraise_mutation": "Any Mutation",
+        "appraise_weight": "",
+        "big_bar": true,
+        "big_bar_pct": 100,
+        "farm_glowworm": false,
+        "farm_pause_key": "F8",
+        "farm_stop_key": "F9",
+        "stab_helper": false,
+        "harpoon_helper": false,
+        "megalodon_esp": false,
+        "isonade_esp": false,
+        "tp_island": "Abaia's Chamber",
+        "tp_point": "Above the Clouds",
+        "tp_spot": "Abaia's Chamber",
+        "tp_npc": "appraiser",
+        "tp_gps": "",
+        "custom_name": ""
+    }
+}
+
