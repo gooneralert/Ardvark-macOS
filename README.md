@@ -29,7 +29,7 @@
 
 ## Installation
 
-[Download the source code](https://github.com/gooneralert/Ardvark-macOS/archive/refs/heads/main.zip) and install it manually by building.
+There is no install script right now. You can [download the source code](https://github.com/gooneralert/Ardvark-macOS/archive/refs/heads/main.zip). Manual build steps are not written down yet.
 
 ## Roblox signing
 
