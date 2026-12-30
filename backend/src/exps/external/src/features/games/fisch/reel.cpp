@@ -898,6 +898,76 @@ bool guiOpen() {
     return findReel(t);
 }
 
+bool rollNormalCatch(int perfectPct) {
+    int chance = std::clamp(perfectPct, 0, 100);
+    return chance < 100 && static_cast<int>(rand01() * 100.0f) < 100 - chance;
+}
+
+// True while the reel bar is shown and enabled and the catch progress is below
+// half. The instant catch feature rolls one catch per shown reel and clears
+// the reel's perfect flag while it is up. Motion is ignored here: an instant
+// reel sits still for about a second and then fills on its only update, so the
+// motion checks in findReelImpl would drop it.
+bool barShown() {
+    static std::mutex lock;
+    static ReelTarget cached{};
+    static double nextScan = 0;
+    std::lock_guard hold(lock);
+
+    auto usable = [](const ReelTarget& t) {
+        if (!trackLive(t.bar, t.fish, t.player))
+            return false;
+        double progress = progressValue(t);
+        return progress >= 0.0 && progress < 0.5;
+    };
+    if (cached.bar && usable(cached))
+        return true;
+    cached = {};
+
+    double now = nowSec();
+    if (now < nextScan)
+        return false;
+    nextScan = now + 0.05;
+
+    auto tryGui = [&](uintptr_t gui) {
+        if (!gui || instance::className(gui) != "ScreenGui")
+            return false;
+        auto bar = findChild(gui, "bar");
+        if (!bar)
+            return false;
+        auto fish = findChild(bar, "fish");
+        auto player = findChild(bar, "playerbar");
+        if (!trackLive(bar, fish, player))
+            return false;
+        auto progressBox = findChild(bar, "progress");
+        ReelTarget t{gui, bar, fish, player, progressBox, progressBox ? findChild(progressBox, "bar") : 0};
+        double progress = progressValue(t);
+        if (progress < 0.0 || progress >= 0.5)
+            return false;
+        cached = t;
+        return true;
+    };
+
+    auto pg = playerGui();
+    if (!pg)
+        return false;
+    if (tryGui(findChild(pg, "reel")))
+        return true;
+    for (size_t offset = 0; offset < 512; offset += 64) {
+        bool more = false;
+        auto list = instance::children(pg, offset, 64, &more);
+        for (auto g : list) {
+            if (!memory::valid(g) || instance::name(g) == "hud")
+                continue;
+            if (tryGui(g))
+                return true;
+        }
+        if (!more)
+            break;
+    }
+    return false;
+}
+
 int run(bool) {
     while (!api::stopping()) {
         dBeat.store(monoMs());
@@ -980,8 +1050,9 @@ int run(bool) {
             phys.t = now;
             phys.primed = true;
             // Pick whether this catch may lose its Perfect Catch! status.
-            int chance = std::clamp(cfg.perfectPct, 0, 100);
-            slip.allow = chance < 100 && static_cast<int>(rand01() * 100.0f) < 100 - chance;
+            // Instant catch ends the reel before the bar slip can run, so its
+            // own thread rolls and clears the reel's perfect flag instead.
+            slip.allow = !config::current().fischinstantcatch.enabled && rollNormalCatch(cfg.perfectPct);
             dSlipArmed.store(slip.allow ? 1 : 0);
             sleepMs(16);
             continue;

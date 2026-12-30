@@ -291,7 +291,7 @@
         "reel_mode": "Space (default)", // "Space (default)", "Click box"
         "reel_cps": 20,
         "tolerance": 40,
-        "perfect_pct": 80, // chance of a Perfect Catch (0 - 100)
+        "perfect_pct": 80, // chance of a Perfect Catch (0 - 100); auto reel and instant catch
         "rod_slot": "1",
         "breaks": false,
         "break_every_h": 2,

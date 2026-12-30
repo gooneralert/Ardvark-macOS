@@ -521,6 +521,7 @@ int patchProto(const std::vector<Constant>& pattern, size_t replaceIndex, double
 namespace fischinstantcatch {
 
 int run(bool background = false);
+std::string diag();
 
 }
 

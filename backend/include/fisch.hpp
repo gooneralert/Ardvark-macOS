@@ -70,6 +70,12 @@ bool guiOpen();
 // fishbar to that width and parks it at slipBarPos(), away from the fish.
 double slipBarSize();
 double slipBarPos();
+// One roll against the perfect catch chance: true means this catch must be a
+// normal catch (perfectPct 0 = never perfect, 100 = always perfect).
+bool rollNormalCatch(int perfectPct);
+// True while the reel bar is shown, enabled, and the catch progress is below
+// half. Motion is ignored, so an instant reel (still, then one update) counts.
+bool barShown();
 std::string diag();
 
 }

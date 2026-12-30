@@ -1313,7 +1313,11 @@ int setgc(const std::vector<Item>& items) {
         }
     }
     if (!cache) {
-        if (setCaches.size() >= 4)
+        // Fisch keeps several small item lists (big bar, slip override, instant
+        // speed, instant perfect flag). Leave room for all of them so a list is
+        // not evicted and rebuilt from scratch.
+        constexpr size_t kMaxCaches = 8;
+        if (setCaches.size() >= kMaxCaches)
             setCaches.erase(setCaches.begin());
         setCaches.emplace_back();
         cache = &setCaches.back();

@@ -598,6 +598,7 @@ std::pair<int, std::string> request(const std::string& method, const std::string
 
         std::string out = "{\"autofish\":" + fisch::autofish::diag();
         out += ",\"reel\":" + fisch::reel::diag();
+        out += ",\"instant\":" + fischinstantcatch::diag();
         out += ",\"input\":" + fisch::inputDiag();
         out += ",\"rodmodes\":{\"rhythm\":" + flag(fisch::rodmodes::rhythmActive());
         out += ",\"zodiac\":" + flag(fisch::rodmodes::zodiacOpen());
