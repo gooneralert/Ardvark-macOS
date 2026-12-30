@@ -17,6 +17,8 @@
 //   through luagc::setgc. The Lua script also fills the _active_modifiers
 //   bucket arrays; setgc only writes scalar keys, so those bucket lists are
 //   not written here. (Instant reel is covered by the instant catch feature.)
+//   During a forced normal catch the reel loop asks for a smaller bar parked
+//   away from the fish instead (reel::slipBarSize / slipBarPos).
 // - Spear / stab helper and harpoon helper (click the minigame GUIs).
 // - Glowworm farm in the Lost Jungle (fly to bugs, hold E, F8 pause, F9 stop).
 // - Isonade / Megalodon ESP frames, drawn by the overlay.
@@ -177,11 +179,16 @@ bool stepRoot(const visual::Vec3& target, float maxStep) {
 
 void applyReel(const config::Data& data) {
     const auto& cfg = data.fisch;
-    if (!cfg.bigBar)
+    double slipSize = reel::slipBarSize();
+    if (!cfg.bigBar && slipSize <= 0.0)
         return;
 
     std::vector<luagc::Item> items;
-    if (cfg.bigBar) {
+    if (slipSize > 0.0) {
+        // Forced normal catch: shrink and park the bar off the fish.
+        items.push_back({"barSize", false, slipSize, false, false});
+        items.push_back({"barPosition", false, reel::slipBarPos(), false, false});
+    } else {
         double pct = std::clamp(cfg.bigBarPct, 0, 100);
         double size = pct / 100.0;
         items.push_back({"barSize", false, size, false, false});

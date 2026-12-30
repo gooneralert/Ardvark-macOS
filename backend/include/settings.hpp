@@ -251,6 +251,7 @@ struct Values {
         std::string reelMode = "Space (default)";
         int reelCps = 20;
         int tolerance = 40;
+        int perfectPct = 80;
         std::string rodSlot = "1";
         bool breaks{};
         int breakEveryH = 2;

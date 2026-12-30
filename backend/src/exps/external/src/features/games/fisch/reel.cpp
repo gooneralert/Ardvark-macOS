@@ -612,6 +612,47 @@ struct Phys {
     std::unordered_map<uintptr_t, double> noteY;
 } phys;
 
+// ---- forced non-perfect catches -------------------------------------------
+
+// The game counts a Perfect Catch! only when the fish never leaves the bar.
+// For a chosen share of reels, briefly move the bar off the fish so the catch
+// is normal. With big fishbar on, extras shrinks and parks the bar through
+// slipBarSize()/slipBarPos(); with it off, the reel steering moves the bar.
+constexpr double kSlipBarSize = 0.30;
+constexpr double kSlipMaxSec = 0.80;
+constexpr double kSlipOutsideSec = 0.12;
+constexpr double kSlipStartProgress = 0.50;
+constexpr double kSlipEndProgress = 0.90;
+constexpr double kSlipAbortProgress = 0.25;
+
+struct SlipState {
+    int state = 0; // 0 = waiting, 1 = bar off the fish, 2 = done
+    bool allow = false;
+    double activeSec = 0;
+    double outsideSec = 0;
+};
+SlipState slip;
+std::atomic<double> slipSizeStore{0.0};
+std::atomic<double> slipPosStore{0.5};
+
+void endSlip() {
+    if (slip.state == 1)
+        slip.state = 2;
+    slipSizeStore.store(0.0);
+}
+
+// Fish icon center outside the player's bar, from the shown GUI rectangles.
+bool fishOutsideBar(uintptr_t fish, uintptr_t player, uintptr_t track) {
+    visual::Vec2 fp{}, fs{}, pp{}, ps{}, bp{}, bs{};
+    if (!prop::pos(fish, fp) || !prop::size(fish, fs) || !prop::pos(player, pp) || !prop::size(player, ps) ||
+        !prop::pos(track, bp) || !prop::size(track, bs) || bs.x <= 0 || ps.x <= 0)
+        return false;
+    double fishX = (fp.x + fs.x * 0.5 - bp.x) / bs.x;
+    double left = (pp.x - bp.x) / bs.x;
+    double right = (pp.x + ps.x - bp.x) / bs.x;
+    return fishX < left - 0.005 || fishX > right + 0.005;
+}
+
 void resetPhys() {
     phys.t = 0;
     phys.primed = false;
@@ -638,6 +679,8 @@ void resetPhys() {
     phys.extras.clear();
     phys.noteY.clear();
     metaValid = false;
+    slip = {};
+    slipSizeStore.store(0.0);
 }
 
 bool predictReel(double barP, double barV, double barA, int curDir, double fishP, double fishV, double fishA,
@@ -771,6 +814,14 @@ void holdReel(bool on, bool force) {
 
 // ---- public API ------------------------------------------------------------
 
+double slipBarSize() {
+    return slipSizeStore.load();
+}
+
+double slipBarPos() {
+    return slipPosStore.load();
+}
+
 void setHold(bool on, bool force) {
     holdReel(on, force);
 }
@@ -887,6 +938,9 @@ int run(bool) {
             phys.barA = 0;
             phys.t = now;
             phys.primed = true;
+            // Pick whether this catch may lose its Perfect Catch! status.
+            int chance = std::clamp(cfg.perfectPct, 0, 100);
+            slip.allow = chance < 100 && static_cast<int>(rand01() * 100.0f) < 100 - chance;
             sleepMs(16);
             continue;
         }
@@ -989,15 +1043,51 @@ int run(bool) {
             phys.extras = std::move(nextExtras);
         }
 
+        // Catch progress, 0..1. If it cannot be read, never slip.
+        double catchProgress = 1.0;
+        if (t.progress && memory::valid(t.progress)) {
+            double value = 0.0;
+            if (scaleXVal(t.progress, value) && std::isfinite(value))
+                catchProgress = std::clamp(value, 0.0, 1.0);
+        }
+
+        // Forced normal catch: keep the bar off the fish once, then resume.
+        if (slip.state == 1) {
+            slip.activeSec += dt;
+            if (catchProgress < kSlipAbortProgress || catchProgress >= kSlipEndProgress ||
+                slip.activeSec >= kSlipMaxSec) {
+                endSlip();
+            } else {
+                double slipSize = std::min(kSlipBarSize, std::max(0.15, cfg.bigBarPct / 100.0));
+                slipSizeStore.store(cfg.bigBar ? slipSize : 0.0);
+                slipPosStore.store(fishP < 0.5 ? 1.0 - slipSize * 0.5 : slipSize * 0.5);
+                if (fishOutsideBar(t.fish, t.player, t.bar))
+                    slip.outsideSec += dt;
+                if (slip.outsideSec >= kSlipOutsideSec)
+                    endSlip();
+            }
+        } else if (slip.state == 0 && slip.allow && catchProgress >= kSlipStartProgress &&
+            catchProgress < kSlipEndProgress) {
+            slip.state = 1;
+            slip.activeSec = 0;
+            slip.outsideSec = 0;
+            double slipSize = std::min(kSlipBarSize, std::max(0.15, cfg.bigBarPct / 100.0));
+            slipSizeStore.store(cfg.bigBar ? slipSize : 0.0);
+            slipPosStore.store(fishP < 0.5 ? 1.0 - slipSize * 0.5 : slipSize * 0.5);
+        }
+
         bool want = false;
-        if (barSize < 0.98) {
+        if (slip.state == 1) {
+            // Steer the bar away from the fish (used when big fishbar is off).
+            want = relX(t.fish, t.bar) < relX(t.player, t.bar);
+        } else if (barSize < 0.98) {
             double tol = std::clamp(cfg.tolerance / 100.0, 0.0, 1.0);
             want = predictReel(barP, seenV, accNow, curDir, fishP, fishV, reelA, extras, half, lo, hi,
                 targetSpeed, smoothT, elastic, tol);
         }
 
         // Pinion's Aria: falling notes and edge catches.
-        if ((pinionRod() || cfg.pinionNoteMode) && t.player && t.bar) {
+        if (slip.state != 1 && (pinionRod() || cfg.pinionNoteMode) && t.player && t.bar) {
             bool hasCatch = false;
             double catchX = 0, catchD = 0, catchFall = 0;
             visual::Vec2 ppos{}, psz{}, bpos{}, bsz{};

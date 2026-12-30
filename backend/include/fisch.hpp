@@ -66,6 +66,10 @@ void reset();
 // True while the reel minigame is shown and active (shared by auto reel and
 // auto fish, includes the hidden/stale GUI checks).
 bool guiOpen();
+// Forced normal catch: while slipBarSize() > 0, extras shrinks the big
+// fishbar to that width and parks it at slipBarPos(), away from the fish.
+double slipBarSize();
+double slipBarPos();
 std::string diag();
 
 }

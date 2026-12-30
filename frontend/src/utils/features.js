@@ -685,6 +685,7 @@ export const features = {
                             },
                             { kind: "slider", id: "fischReelCps", label: "reel max CPS", min: 1, max: 60, step: 1, value: 20, unit: "/s", api: ["fisch", "reel_cps"] },
                             { kind: "slider", id: "fischTolerance", label: "tolerance", min: 0, max: 100, step: 1, value: 40, unit: "%", api: ["fisch", "tolerance"] },
+                            { kind: "slider", id: "fischPerfectPct", label: "perfect catch chance", min: 0, max: 100, step: 1, value: 80, unit: "%", api: ["fisch", "perfect_pct"] },
                             { kind: "slider", id: "fischClickX", label: "click box X", min: 0, max: 5120, step: 1, value: 700, unit: "px", api: ["fisch", "click_x"] },
                             { kind: "slider", id: "fischClickY", label: "click box Y", min: 0, max: 2880, step: 1, value: 880, unit: "px", api: ["fisch", "click_y"] },
                             { kind: "slider", id: "fischClickW", label: "click box width", min: 20, max: 5120, step: 1, value: 1100, unit: "px", api: ["fisch", "click_w"] },

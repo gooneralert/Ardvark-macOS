@@ -499,6 +499,7 @@ void Data::read() {
         fisch.reelMode = fstr("reel_mode", {"Space (default)", "Click box"}, "Space (default)");
         fisch.reelCps = fint("reel_cps", 1, 60, 20);
         fisch.tolerance = fint("tolerance", 0, 100, 40);
+        fisch.perfectPct = fint("perfect_pct", 0, 100, 80);
         fisch.rodSlot = fstr("rod_slot", {"1", "2", "3", "4", "5", "6", "7", "8", "9"}, "1");
         fisch.breaks = fbool("breaks");
         fisch.breakEveryH = fint("break_every_h", 0, 24, 2);
