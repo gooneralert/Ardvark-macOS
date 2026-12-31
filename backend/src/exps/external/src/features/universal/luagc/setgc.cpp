@@ -541,6 +541,8 @@ struct Hit {
     uptr keyStr = 0;
     uptr page = 0;
     uint8_t lsz = 0;
+    // Deep root found since the last validateAndWrite(): zero it right away.
+    bool fresh = false;
 };
 
 struct Entry {
@@ -599,6 +601,14 @@ struct SetCache {
     std::chrono::steady_clock::time_point lastFull{};
     std::chrono::steady_clock::time_point lastBfs{};
     std::chrono::steady_clock::time_point lastText{};
+    // Counts validateAndWrite() calls; rotates the deep-root refresh slice.
+    uint64_t deepPass = 0;
+    // Write counters for diagnostics (see stats()).
+    uint64_t wroteLast = 0;
+    uint64_t wroteTotal = 0;
+    uint64_t valueOkLast = 0;
+    uint64_t deepZeroedLast = 0;
+    uint64_t deepZeroedTotal = 0;
 };
 
 std::mutex setLock;
@@ -771,11 +781,13 @@ void addWatch(SetCache& c, uptr table, uptr page, const uint8_t* block, int64_t 
 // tuple) keep the shared dummy node pointer inside the Roblox module.
 // parseTable() accepts that dummy node for them and their hash-node walk is
 // skipped; only the array part is read.
-void zeroRecoil(uptr root) {
+// Returns how many impulse slots were written to 0.
+int zeroRecoil(uptr root) {
     std::unordered_set<uptr> seen;
     std::vector<uptr> todo;
     todo.push_back(root);
     int tables = 0;
+    int zeroed = 0;
     while (!todo.empty() && tables < 1024) {
         const uptr addr = todo.back();
         todo.pop_back();
@@ -820,7 +832,8 @@ void zeroRecoil(uptr root) {
                         if ((tag & 0xF) != tvNumber || live == 0.0)
                             continue;
                         const double zero = 0.0;
-                        writeBytes(t.array + (uptr)i * 16, &zero, sizeof(zero));
+                        if (writeBytes(t.array + (uptr)i * 16, &zero, sizeof(zero)))
+                            ++zeroed;
                     }
                 }
                 for (size_t i = 0; i < count; ++i) {
@@ -849,6 +862,7 @@ void zeroRecoil(uptr root) {
                 todo.push_back(child);
         }
     }
+    return zeroed;
 }
 
 int scanTable(SetCache& c, const std::vector<Item>& items, uptr tableAddr, uptr pageAddr, const uint8_t* block,
@@ -910,8 +924,21 @@ int scanTable(SetCache& c, const std::vector<Item>& items, uptr tableAddr, uptr 
         const int kind = vtt & 0xF;
         const Item& it = items[(size_t)ki];
         if (it.deep) {
-            if (kind == ttTable)
-                zeroRecoil(u64(&nodes[o]));
+            // Record the table root as a hit: validateAndWrite() zeroes it on
+            // every call, so an impulse the game rewrites (or a table re-created
+            // in place) stays zeroed.
+            if (kind != ttTable)
+                continue;
+            Hit h;
+            h.table = tableAddr;
+            h.node = t.node;
+            h.slot = t.node + o;
+            h.keyStr = ks;
+            h.page = pageAddr;
+            h.lsz = t.lsz;
+            h.fresh = true;
+            c.entries[(size_t)ki].hits.push_back(h);
+            ++found;
             continue;
         }
         if ((it.isBool && kind == tvBool) || (!it.isBool && kind == tvNumber)) {
@@ -1006,33 +1033,77 @@ void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, 
 
 int validateAndWrite(SetCache& c, const std::vector<Item>& items, int64_t nowMs) {
     int valid = 0;
+    c.valueOkLast = 0;
+    c.deepZeroedLast = 0;
     std::vector<uptr> deadTables;
-    auto writeSlot = [](const Hit& h, const Item& it) {
+    // Writes only when the value read with the node differs, and re-reads the
+    // slot right before the write so a slot that changed meanwhile is skipped.
+    // Returns 1 when the slot already holds the target, 2 when it was written,
+    // 0 when it could not be written.
+    auto writeSlot = [](const Hit& h, const Item& it, const uint8_t* node) -> int {
+        uint8_t slot[16];
+        int32_t tag = 0;
         if (it.isBool) {
             uint32_t cur = 0;
+            std::memcpy(&cur, node, 4);
             const uint32_t want = it.flag ? 1u : 0u;
-            if (readBytes(h.slot, &cur, sizeof(cur)) && (cur != 0) != (want != 0))
-                writeBytes(h.slot, &want, sizeof(want));
-        } else {
-            double cur = 0;
-            if (readBytes(h.slot, &cur, sizeof(cur)) && std::memcmp(&cur, &it.num, 8) != 0)
-                writeBytes(h.slot, &it.num, sizeof(it.num));
+            if ((cur != 0) == (want != 0))
+                return 1;
+            if (!readBytes(h.slot, slot, sizeof(slot)))
+                return 0;
+            std::memcpy(&tag, slot + 12, 4);
+            if ((tag & 0xF) != tvBool)
+                return 0;
+            return writeBytes(h.slot, &want, sizeof(want)) ? 2 : 0;
         }
+        double cur = 0;
+        std::memcpy(&cur, node, 8);
+        if (cur == it.num)
+            return 1;
+        if (!readBytes(h.slot, slot, sizeof(slot)))
+            return 0;
+        std::memcpy(&tag, slot + 12, 4);
+        if ((tag & 0xF) != tvNumber)
+            return 0;
+        return writeBytes(h.slot, &it.num, sizeof(it.num)) ? 2 : 0;
     };
+    // One table header check per table and call, not one per hit. The map
+    // keeps the node pointer and lsz it was checked with, so a hit from a
+    // rehashed table is still rejected.
+    std::unordered_map<uptr, std::pair<uptr, uint8_t>> goodTables;
+    std::unordered_set<uptr> badTables;
+    // Deep recoil roots: zero fresh roots at once and a rotating 1/8 slice per
+    // call, so a root rewritten in place is zeroed again within a few calls
+    // without walking every root on every pass.
+    constexpr uint64_t kDeepRefresh = 8;
+    uint64_t deepSeen = 0;
+    int wrote = 0;
     for (size_t i = 0; i < c.entries.size() && i < items.size(); ++i) {
         const Item& it = items[i];
         auto& hits = c.entries[i].hits;
         size_t keep = 0;
         for (size_t k = 0; k < hits.size(); ++k) {
-            const Hit h = hits[k];
+            Hit h = hits[k];
             uint8_t node[0x20];
             bool ok = readBytes(h.slot, node, sizeof(node));
             if (ok) {
-                uint8_t tb[0x30];
-                Table owner{};
-                if (!readBytes(h.table, tb, sizeof(tb)) || !tableFromBlock(tb, owner) ||
-                    owner.node != h.node || owner.lsz != h.lsz)
+                auto gt = goodTables.find(h.table);
+                if (gt != goodTables.end()) {
+                    if (gt->second.first != h.node || gt->second.second != h.lsz)
+                        ok = false;
+                } else if (badTables.count(h.table)) {
                     ok = false;
+                } else {
+                    uint8_t tb[0x30];
+                    Table owner{};
+                    if (readBytes(h.table, tb, sizeof(tb)) && tableFromBlock(tb, owner) &&
+                        owner.node == h.node && owner.lsz == h.lsz)
+                        goodTables.emplace(h.table, std::make_pair(h.node, h.lsz));
+                    else {
+                        badTables.insert(h.table);
+                        ok = false;
+                    }
+                }
             }
             if (ok) {
                 if ((node[Offsets::LuauObject::node_keytt] & 0xF) != tvString)
@@ -1044,16 +1115,15 @@ int validateAndWrite(SetCache& c, const std::vector<Item>& items, int64_t nowMs)
                 int32_t vtt = 0;
                 std::memcpy(&vtt, &node[Offsets::LuauObject::tv_tt], 4);
                 const int kind = vtt & 0xF;
-                if (it.isBool ? kind != tvBool : kind != tvNumber)
+                if (ok && (it.deep ? kind != ttTable : (it.isBool ? kind != tvBool : kind != tvNumber)))
                     ok = false;
                 if (ok) {
-                    std::string text;
-                    if (!readTstring(h.keyStr, text) || text != it.key) {
+                    // The key text is rechecked once per key pointer at the
+                    // start of incremental(); here the node key pointer only
+                    // has to still map to this item.
+                    auto pit = c.ptrToItem.find(h.keyStr);
+                    if (pit == c.ptrToItem.end() || pit->second != (int)i)
                         ok = false;
-                        auto pit = c.ptrToItem.find(h.keyStr);
-                        if (pit != c.ptrToItem.end() && pit->second == (int)i)
-                            c.ptrToItem.erase(pit);
-                    }
                 }
             }
             if (!ok) {
@@ -1062,13 +1132,29 @@ int validateAndWrite(SetCache& c, const std::vector<Item>& items, int64_t nowMs)
                 continue;
             }
             if (!c.requireAll) {
-                writeSlot(h, it);
+                if (it.deep) {
+                    if (h.fresh || ((deepSeen + c.deepPass) % kDeepRefresh) == 0) {
+                        h.fresh = false;
+                        c.deepZeroedLast += (uint64_t)zeroRecoil(u64(node));
+                    }
+                    ++deepSeen;
+                } else {
+                    const int r = writeSlot(h, it, node);
+                    if (r)
+                        ++c.valueOkLast;
+                    if (r == 2)
+                        ++wrote;
+                }
                 ++valid;
             }
             hits[keep++] = h;
         }
         hits.resize(keep);
     }
+    c.deepPass++;
+    c.wroteLast = (uint64_t)wrote;
+    c.wroteTotal += (uint64_t)wrote;
+    c.deepZeroedTotal += c.deepZeroedLast;
     if (c.requireAll) {
         // Only tables that matched every key of the list get written.
         std::unordered_map<uptr, size_t> counts;
@@ -1083,7 +1169,21 @@ int validateAndWrite(SetCache& c, const std::vector<Item>& items, int64_t nowMs)
             for (const Hit& h : c.entries[i].hits) {
                 if (!h.table || counts[h.table] != need)
                     continue;
-                writeSlot(h, it);
+                uint8_t node[0x20];
+                if (!readBytes(h.slot, node, sizeof(node)) ||
+                    (node[Offsets::LuauObject::node_keytt] & 0xF) != tvString ||
+                    u64(&node[Offsets::LuauObject::node_key]) != h.keyStr ||
+                    (node[Offsets::LuauObject::tv_tt] & 0xF) != (it.deep ? ttTable : (it.isBool ? tvBool : tvNumber)))
+                    continue;
+                if (it.deep) {
+                    c.deepZeroedLast += (uint64_t)zeroRecoil(u64(node));
+                } else {
+                    const int r = writeSlot(h, it, node);
+                    if (r)
+                        ++c.valueOkLast;
+                    if (r == 2)
+                        ++wrote;
+                }
                 ++valid;
             }
         }
@@ -1398,6 +1498,53 @@ int setgc(const std::vector<Item>& items, bool requireAll) {
         return validateAndWrite(*cache, items, nowMs);
     }
     return result;
+}
+
+std::vector<int> hitCounts(const std::vector<Item>& items, bool requireAll) {
+    std::vector<int> out(items.size(), 0);
+    if (items.empty())
+        return out;
+    const pid_t pid = memory::machPid();
+    const uptr base = memory::base();
+    const uptr game = gov::game(base);
+    if (!game)
+        return out;
+    std::lock_guard hold(setLock);
+    for (const SetCache& c : setCaches) {
+        if (c.pid != pid || c.base != base || c.game != game || c.requireAll != requireAll ||
+            !sameItems(c.entries, items))
+            continue;
+        for (size_t i = 0; i < c.entries.size() && i < out.size(); ++i)
+            out[i] = static_cast<int>(c.entries[i].hits.size());
+        break;
+    }
+    return out;
+}
+
+CacheStats stats(const std::vector<Item>& items, bool requireAll) {
+    CacheStats out{};
+    if (items.empty())
+        return out;
+    const pid_t pid = memory::machPid();
+    const uptr base = memory::base();
+    const uptr game = gov::game(base);
+    if (!game)
+        return out;
+    std::lock_guard hold(setLock);
+    for (const SetCache& c : setCaches) {
+        if (c.pid != pid || c.base != base || c.game != game || c.requireAll != requireAll ||
+            !sameItems(c.entries, items))
+            continue;
+        for (const Entry& e : c.entries)
+            out.hits += static_cast<int>(e.hits.size());
+        out.wroteLast = static_cast<int>(c.wroteLast);
+        out.wroteTotal = static_cast<int>(c.wroteTotal);
+        out.valueOkLast = static_cast<int>(c.valueOkLast);
+        out.deepZeroedLast = static_cast<int>(c.deepZeroedLast);
+        out.deepZeroedTotal = static_cast<int>(c.deepZeroedTotal);
+        break;
+    }
+    return out;
 }
 
 int patchProto(const std::vector<Constant>& pattern, size_t replaceIndex, double value) {

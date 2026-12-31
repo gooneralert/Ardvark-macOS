@@ -144,6 +144,16 @@ Client::Client(const config::Data& defaults) : settings(std::make_shared<config:
             return fisch::request(method, path, body);
         }
 
+        if (path == "pfmods/state") {
+            if (method != "GET")
+                return {405, {}};
+            if (!attached)
+                return {503, {}};
+
+            bind(this);
+            return {200, pfmods::state()};
+        }
+
         return {405, {}};
     };
 }

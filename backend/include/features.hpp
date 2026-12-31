@@ -515,6 +515,21 @@ struct Constant {
 // for the match). Returns the number of values written.
 int setgc(const std::vector<Item>& items, bool requireAll = false);
 
+// Number of valid hits per item of the last setgc() call with the same list
+// (0 for every item when no cache exists yet).
+std::vector<int> hitCounts(const std::vector<Item>& items, bool requireAll = false);
+
+// Write counters of the cache for this item list.
+struct CacheStats {
+    int hits = 0;             // valid hits in the cache
+    int wroteLast = 0;        // slots written in the last pass
+    int wroteTotal = 0;       // slots written since the cache was built
+    int valueOkLast = 0;      // hits already at the target value (last pass)
+    int deepZeroedLast = 0;   // deep impulse slots zeroed (last pass)
+    int deepZeroedTotal = 0;  // deep impulse slots zeroed since the cache was built
+};
+CacheStats stats(const std::vector<Item>& items, bool requireAll = false);
+
 // Replace one numeric constant in every Luau function prototype whose
 // constant table contains pattern in order. Pattern[replaceIndex] must be a
 // number; it matches either its original value or value. Returns how many
@@ -539,6 +554,8 @@ int run(bool background = false);
 namespace pfmods {
 
 int run(bool background = false);
+// Live counters: setgc hits of the last pass, passes run, items in the list.
+std::string state();
 
 }
 
