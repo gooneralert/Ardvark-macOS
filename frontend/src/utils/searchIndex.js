@@ -12,7 +12,7 @@ function tidy(path, label) {
 
 function collect(sections, trail, tab, parent, entries) {
     for (const section of sections ?? []) {
-        if (!section || section.kind === "hidden" || section.kind === "divider-v" || section.kind === "divider-h") continue;
+        if (!section || section.kind === "hidden" || section.kind === "divider-v" || section.kind === "divider-h" || section.kind === "progress") continue;
         if (section.kind === "group") {
             collect(section.sections, [...trail, section.label], tab, parent, entries);
             continue;

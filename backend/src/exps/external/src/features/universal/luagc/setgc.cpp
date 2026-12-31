@@ -956,7 +956,9 @@ int scanTable(SetCache& c, const std::vector<Item>& items, uptr tableAddr, uptr 
     return found;
 }
 
-void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, uptr game, bool requireAll) {
+void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, uptr game, bool requireAll, Progress* progress) {
+    if (progress)
+        progress->reset();
     c = SetCache{};
     c.pid = pid;
     c.base = base;
@@ -988,10 +990,16 @@ void rebuild(SetCache& c, const std::vector<Item>& items, pid_t pid, uptr base, 
         return;
 
     const std::vector<Page> list = allPages();
+    // One extra step is the write phase that follows the page scan, so the bar
+    // never shows 100% before the values are written.
+    const int steps = static_cast<int>(list.size()) + 1;
     std::unordered_map<uptr, std::string> textCache;
     std::vector<uint8_t> buf;
     const size_t dataOff = Offsets::LuauObject::page_data;
-    for (const Page& pg : list) {
+    for (size_t pi = 0; pi < list.size(); ++pi) {
+        const Page& pg = list[pi];
+        if (progress)
+            progress->set(static_cast<int>(pi) + 1, steps);
         if (pg.block != 0x30)
             continue;
         if (pg.size <= dataOff || pg.size > 0x400000)
@@ -1440,16 +1448,27 @@ int incremental(SetCache& c, const std::vector<Item>& items, int64_t nowMs) {
 
 } // namespace
 
-int setgc(const std::vector<Item>& items, bool requireAll) {
+int setgc(const std::vector<Item>& items, bool requireAll, Progress* progress) {
     if (items.empty())
         return 0;
 
     const pid_t pid = memory::machPid();
     const uptr base = memory::base();
     const uptr game = gov::game(base);
-    if (!game)
+    if (!game) {
+        if (progress)
+            progress->finish();
         return 0;
+    }
     std::lock_guard hold(setLock);
+    // Every return below ends the pass, so close the progress bar.
+    struct Finish {
+        Progress* p;
+        ~Finish() {
+            if (p)
+                p->finish();
+        }
+    } finish{progress};
 
     setCaches.erase(std::remove_if(setCaches.begin(), setCaches.end(), [&](const SetCache& c) {
         return c.pid != pid || c.base != base || c.game != game;
@@ -1477,7 +1496,7 @@ int setgc(const std::vector<Item>& items, bool requireAll) {
     const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     if (!cache->init) {
-        rebuild(*cache, items, pid, base, game, requireAll);
+        rebuild(*cache, items, pid, base, game, requireAll, progress);
         if (cache->globals.empty())
             return 0;
         return validateAndWrite(*cache, items, nowMs);
@@ -1485,14 +1504,14 @@ int setgc(const std::vector<Item>& items, bool requireAll) {
     if (cache->globals.empty()) {
         if (std::chrono::steady_clock::now() - cache->lastFull < std::chrono::milliseconds(500))
             return 0;
-        rebuild(*cache, items, pid, base, game, requireAll);
+        rebuild(*cache, items, pid, base, game, requireAll, progress);
         if (cache->globals.empty())
             return 0;
         return validateAndWrite(*cache, items, nowMs);
     }
     const int result = incremental(*cache, items, nowMs);
     if (result < 0) {
-        rebuild(*cache, items, pid, base, game, requireAll);
+        rebuild(*cache, items, pid, base, game, requireAll, progress);
         if (cache->globals.empty())
             return 0;
         return validateAndWrite(*cache, items, nowMs);
@@ -1509,7 +1528,11 @@ std::vector<int> hitCounts(const std::vector<Item>& items, bool requireAll) {
     const uptr game = gov::game(base);
     if (!game)
         return out;
-    std::lock_guard hold(setLock);
+    // A running setgc() pass holds the lock for its whole scan. Status
+    // requests must still answer, so skip the counters instead of waiting.
+    std::unique_lock hold(setLock, std::try_to_lock);
+    if (!hold.owns_lock())
+        return out;
     for (const SetCache& c : setCaches) {
         if (c.pid != pid || c.base != base || c.game != game || c.requireAll != requireAll ||
             !sameItems(c.entries, items))
@@ -1530,7 +1553,10 @@ CacheStats stats(const std::vector<Item>& items, bool requireAll) {
     const uptr game = gov::game(base);
     if (!game)
         return out;
-    std::lock_guard hold(setLock);
+    // Same as hitCounts(): never block a status request on a running scan.
+    std::unique_lock hold(setLock, std::try_to_lock);
+    if (!hold.owns_lock())
+        return out;
     for (const SetCache& c : setCaches) {
         if (c.pid != pid || c.base != base || c.game != game || c.requireAll != requireAll ||
             !sameItems(c.entries, items))

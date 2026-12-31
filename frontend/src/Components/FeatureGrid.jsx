@@ -4,6 +4,7 @@ import { apiDefaultTargets, features, formatFeatureText } from "../utils/feature
 import { centerInScroller, revealEnd } from "../utils/smoothScroll";
 import { onBeforeLayoutChange, setTabLayout, useTabColumns } from "../utils/layoutStore";
 import { usePlayers } from "../utils/usePlayers";
+import { usePFModsStatus } from "../utils/usePFMods";
 import { onShift, shiftHeld } from "../utils/shiftState";
 import { bindUsers, conflictsWith, labelList } from "../utils/binds";
 import { BindPicker, bindLabel } from "./BindPicker";
@@ -488,6 +489,27 @@ function InfoSection({ section }) {
         <div className="flex shrink-0 flex-col gap-0.5">
             <span className={`${mutedClass} whitespace-pre-wrap`}>{formatFeatureText(section.label)}</span>
             <span className={`${labelClass} whitespace-pre-wrap truncate`}>{formatFeatureText(section.value)}</span>
+        </div>
+    );
+}
+
+function ProgressSection({ section }) {
+    const status = usePFModsStatus(true);
+    if (!status?.applying) return null;
+    const percent = Math.max(0, Math.min(100, Math.round(Number(status.percent) || 0)));
+    const done = percent >= 100;
+    return (
+        <div className="flex w-full min-w-0 shrink-0 flex-col gap-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate text-text-white">{done ? (section.doneLabel ?? section.label) : section.label}</span>
+                <span className="shrink-0 tabular-nums text-text-white/60">{percent}%</span>
+            </div>
+            <div className="relative h-2 w-full overflow-hidden rounded-full border border-stroke bg-toolbar">
+                <div
+                    className="h-full rounded-full bg-tb-button transition-[width] duration-200 ease-slow"
+                    style={{ width: `${percent}%` }}
+                />
+            </div>
         </div>
     );
 }
@@ -1924,6 +1946,8 @@ function Section({ section, read, write, onAction, flag, ctx }) {
             return <ComponentGallery />;
         case "info":
             return target(<InfoSection section={section} />);
+        case "progress":
+            return <ProgressSection section={section} />;
         case "preview":
             return <PreviewSection section={section} ctx={ctx} />;
         case "placeholder":

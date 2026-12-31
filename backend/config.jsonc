@@ -64,7 +64,7 @@
         "mode": "Camera", // "Camera", "Mouse", "Silent", "SilentGrab" (silentgrab only works in fling things and people), "PhantomSilent" (only works in phantom forces)
         "part": "Head", // "Head", "Torso", "ArmL", "ArmR", "LegL", "LegR", "Random", "Most Visible"
         "closest_to": "Mouse", // "Mouse", "Player", "Hybrid"
-        "sensitivity": 1.0, // mouse aim speed multiplier (0.05 - 20.0)
+        "sensitivity": 1.0, // mouse aim speed multiplier (0.05 - 40.0)
         "lock_on": true,
         "silent_helpers": true, // draw a line, ring and name on the silent aim target
         "teamcheck": true,

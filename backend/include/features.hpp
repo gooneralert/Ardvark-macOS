@@ -3,6 +3,7 @@
 #include "roblox.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -271,11 +272,13 @@ inline float gain(float sensitivity, std::chrono::steady_clock::time_point& last
     elapsed = std::clamp(elapsed, 0.001f, 0.05f);
     if (stepSeconds)
         *stepSeconds = elapsed;
-    sensitivity = std::clamp(sensitivity, 0.05f, 20.0f);
-    // Rate grows with sqrt(sensitivity): 6/s at 1x, about 27/s at 20x.
-    // Keep one step small so a large error cannot overshoot and shake.
+    sensitivity = std::clamp(sensitivity, 0.05f, 40.0f);
+    // Rate grows with sqrt(sensitivity): 6/s at 1x, about 27/s at 20x and 38/s
+    // at 40x. Keep one step small so a large error cannot overshoot and shake;
+    // above 20x the cap opens a little so 40x stays faster on slower frames.
     float rate = 6.0f * std::sqrt(sensitivity);
-    return std::clamp(1.0f - std::exp(-rate * elapsed), 0.0f, 0.15f);
+    float limit = sensitivity > 20.0f ? 0.15f * std::sqrt(sensitivity / 20.0f) : 0.15f;
+    return std::clamp(1.0f - std::exp(-rate * elapsed), 0.0f, limit);
 }
 
 }
@@ -510,13 +513,35 @@ struct Constant {
     double number = 0;
 };
 
+// Lock-free progress of one setgc() pass for the UI loading bar, stored as a
+// 0-100 percent. While a full rebuild scan runs, set() follows the scanned
+// page count; finish() marks the pass complete. One atomic keeps the read
+// consistent at 100%.
+struct Progress {
+    std::atomic<int> value{0};
+    void reset() {
+        value.store(0, std::memory_order_relaxed);
+    }
+    void finish() {
+        value.store(100, std::memory_order_relaxed);
+    }
+    void set(int done, int total) {
+        value.store(total > 0 ? std::clamp(done * 100 / total, 0, 99) : 0, std::memory_order_relaxed);
+    }
+    int percent() const {
+        return value.load(std::memory_order_relaxed);
+    }
+};
+
 // Writes each item to every table that has its key. With requireAll, a table
 // is written only when every item key matched it (matchOnly keys only count
-// for the match). Returns the number of values written.
-int setgc(const std::vector<Item>& items, bool requireAll = false);
+// for the match). Returns the number of values written. When progress is set,
+// it is updated during the pass without taking the cache lock, so a status
+// request can read it while a scan is still running.
+int setgc(const std::vector<Item>& items, bool requireAll = false, Progress* progress = nullptr);
 
 // Number of valid hits per item of the last setgc() call with the same list
-// (0 for every item when no cache exists yet).
+// (0 for every item when no cache exists yet or a pass is running).
 std::vector<int> hitCounts(const std::vector<Item>& items, bool requireAll = false);
 
 // Write counters of the cache for this item list.
@@ -548,6 +573,14 @@ std::string diag();
 namespace unlockkills {
 
 int run(bool background = false);
+
+// Progress of the unlock pass, for the Phantom Forces loading bar.
+struct Status {
+    bool applying = false;
+    int percent = 0;
+    int hits = 0;
+};
+Status status();
 
 }
 

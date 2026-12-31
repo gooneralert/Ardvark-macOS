@@ -330,7 +330,7 @@ void Data::read() {
     aimbot.forcefieldcheck = boolean("aimbot", "forcefieldcheck");
     aimbot.humanoids = boolean("aimbot", "humanoids");
     float sensitivity = number("aimbot", "sensitivity");
-    aimbot.sensitivity = sensitivity > 0.0f ? std::clamp(sensitivity, 0.05f, 20.0f) : 1.0f;
+    aimbot.sensitivity = sensitivity > 0.0f ? std::clamp(sensitivity, 0.05f, 40.0f) : 1.0f;
 
     fovcircle.enabled = boolean("fovcircle", "enabled");
     fovcircle.fill = boolean("fovcircle", "fill");
@@ -794,7 +794,7 @@ bool updateSettings(Data& data, const std::string& group, const std::string& jso
             } else if (group == "aimbot" && [key isEqualToString:@"sensitivity"]) {
                 valid = [after isKindOfClass:[NSNumber class]] && !boolean(after);
                 double n = valid ? [after doubleValue] : 0;
-                valid = valid && std::isfinite(n) && n >= 0.05 && n <= 20.0;
+                valid = valid && std::isfinite(n) && n >= 0.05 && n <= 40.0;
                 after = @(n);
             } else if (boolean(before)) {
                 valid = boolean(after);

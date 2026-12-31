@@ -119,6 +119,8 @@ export const fischCustomDelete = (name) => request("POST", "fisch/custom_delete"
 
 export const fischResetStats = () => request("POST", "fisch/reset_stats", {});
 
+export const pfmodsState = () => request("GET", "pfmods/state");
+
 // Current game place id: 0 when no game is attached, null when the backend is busy.
 export const getPlace = async () => {
     if (port === null) return 0;
