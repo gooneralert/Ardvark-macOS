@@ -1487,6 +1487,17 @@ fn ensure_external_configs(
             if aimbot.remove("silent_fov").is_some() {
                 changed = true;
             }
+            // The aim speed setting became aim smoothness (0.05 = least smoothing, 2 = smoothest).
+            if let Some(old) = aimbot.remove("sensitivity") {
+                let sensitivity = old.as_f64().filter(|value| value.is_finite() && *value > 0.0);
+                let smoothness = sensitivity
+                    .map(|value| (value.powf(-0.25).clamp(0.05, 2.0) * 100.0).round() / 100.0)
+                    .unwrap_or(1.0);
+                aimbot
+                    .entry("smoothness".to_string())
+                    .or_insert_with(|| serde_json::json!(smoothness));
+                changed = true;
+            }
         }
         changed |= fill_defaults(&mut saved, &defaults);
         if changed {

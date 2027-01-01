@@ -474,7 +474,7 @@ export const features = {
                             { kind: "dropdown", id: "aimbotPart", label: "part", options: aimParts, value: "Head", api: ["aimbot", "part"] },
                             { kind: "dropdown", id: "aimbotMode", label: "mode", options: aimModes, value: "Camera", api: ["aimbot", "mode"] },
                             { kind: "dropdown", id: "aimbotClosestTo", label: "closest to", options: aimTargets, value: "Mouse", api: ["aimbot", "closest_to"] },
-                            { kind: "slider", id: "aimbotSensitivity", label: "sensitivity", min: 0.05, max: 40, step: 0.05, value: 1, unit: "x", api: ["aimbot", "sensitivity"] },
+                            { kind: "slider", id: "aimbotSmoothness", label: "smoothness", min: 0.05, max: 2, step: 0.05, value: 1, api: ["aimbot", "smoothness"] },
                             { id: "aimbotLockOn", label: "lock on", on: true, api: ["aimbot", "lock_on"] },
                             { id: "aimbotSilentHelpers", label: "silent helpers", api: ["aimbot", "silent_helpers"] },
                             { id: "aimbotTeamcheck", label: "team check", api: ["aimbot", "teamcheck"] },

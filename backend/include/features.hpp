@@ -43,7 +43,7 @@ bool up(int code);
 bool flyFocused();
 void update();
 bool position(const visual::State& state, visual::Vec2& point);
-bool aim(uintptr_t cam, const visual::Vec3& point, float sensitivity = 1.0f);
+bool aim(uintptr_t cam, const visual::Vec3& point, float smoothness = 1.0f);
 void traceLoop(bool focused, bool held, bool mouse);
 void tracePick(bool ok, int stage, uintptr_t target = 0);
 void traceWorker();
@@ -263,22 +263,26 @@ int run(bool background = false);
 namespace aimstep {
 
 // Time-based aim smoothing shared by mouse and camera aim (WeirdExt model).
-inline float gain(float sensitivity, std::chrono::steady_clock::time_point& last, float* stepSeconds = nullptr) {
+// The slider runs from 0.05 (almost locked, least smoothing) to 2
+// (smoothest). Higher values turn a smaller part of the error each step.
+inline float gain(float smoothness, std::chrono::steady_clock::time_point& last, float* stepSeconds = nullptr, bool resetLong = true) {
     auto now = std::chrono::steady_clock::now();
     float elapsed = last.time_since_epoch().count() ? std::chrono::duration<float>(now - last).count() : 0.004f;
-    if (!(elapsed > 0.0f) || elapsed > 0.05f)
+    // A long pause starts a new aim press with a small step in camera aim.
+    // Mouse aim passes resetLong = false so a response timeout still counts
+    // as elapsed time and the next step is not tiny.
+    if (!(elapsed > 0.0f) || (resetLong && elapsed > 0.05f))
         elapsed = 0.004f;
     last = now;
     elapsed = std::clamp(elapsed, 0.001f, 0.05f);
     if (stepSeconds)
         *stepSeconds = elapsed;
-    sensitivity = std::clamp(sensitivity, 0.05f, 40.0f);
-    // Rate grows with sqrt(sensitivity): 6/s at 1x, about 27/s at 20x and 38/s
-    // at 40x. Keep one step small so a large error cannot overshoot and shake;
-    // above 20x the cap opens a little so 40x stays faster on slower frames.
-    float rate = 6.0f * std::sqrt(sensitivity);
-    float limit = sensitivity > 20.0f ? 0.15f * std::sqrt(sensitivity / 20.0f) : 0.15f;
-    return std::clamp(1.0f - std::exp(-rate * elapsed), 0.0f, limit);
+    smoothness = std::clamp(smoothness, 0.05f, 2.0f);
+    // Rate falls with smoothness: 6/s at 1 (the old default speed) and 2/s
+    // at 2 (the smoothest). Low values stay responsive while the top end
+    // stays smooth across the whole slider.
+    float rate = 12.0f / (smoothness * (1.0f + smoothness));
+    return std::clamp(1.0f - std::exp(-rate * elapsed), 0.0f, 1.0f);
 }
 
 }
@@ -287,7 +291,7 @@ namespace camera {
 
 using uptr = uintptr_t;
 
-bool aim(uptr cam, const visual::Vec3& point, float sensitivity = 1.0f);
+bool aim(uptr cam, const visual::Vec3& point, float smoothness = 1.0f);
 
 }
 

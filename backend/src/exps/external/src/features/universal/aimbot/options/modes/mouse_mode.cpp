@@ -19,7 +19,7 @@ bool mouseMode(uptr base, uptr& target) {
 
     // Aim in camera-angle space. Mouse deltas are converted with a learned
     // scale, so Roblox mouse sensitivity cannot make the loop overshoot.
-    bool ok = input::aim(localplayer::get().cam, point, config::current().aimbot.sensitivity);
+    bool ok = input::aim(localplayer::get().cam, point, config::current().aimbot.smoothness);
     input::tracePick(ok, 2, target);
     return ok;
 }

@@ -40,7 +40,7 @@ static void quaternion(const float m[9], float q[4]) {
 }
 
 // Smoothed game-camera rotation writes, copied from WeirdExt's camera aim.
-bool aim(uptr cam, const visual::Vec3& point, float sensitivity) {
+bool aim(uptr cam, const visual::Vec3& point, float smoothness) {
     if (!memory::valid(cam))
         return false;
 
@@ -78,7 +78,7 @@ bool aim(uptr cam, const visual::Vec3& point, float sensitivity) {
     }
 
     static thread_local auto last = std::chrono::steady_clock::time_point{};
-    float gain = aimstep::gain(sensitivity, last);
+    float gain = aimstep::gain(smoothness, last);
 
     float result[4];
     if (dot > 0.9995f) {

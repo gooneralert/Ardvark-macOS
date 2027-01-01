@@ -444,41 +444,42 @@ static float wrapAngle(float value) {
 }
 
 struct AimState {
-    float kYaw = 0.0030f;       // radians of camera turn per mouse count
-    float kPitch = 0.00231f;    // pitch uses 0.77x the yaw speed in Roblox
-    float accX = 0.0f;
-    float accY = 0.0f;
+    float k = 0.0030f;                          // radians of camera turn per mouse count (yaw and pitch match in Roblox)
     float hwX = 0.0f;
     float hwY = 0.0f;
-    float accYaw = 0.0f;
-    float accPitch = 0.0f;
     float prevYaw = 0.0f;
     float prevPitch = 0.0f;
     float lastDYaw = 0.0f;
     float lastDPitch = 0.0f;
     float residualX = 0.0f;
     float residualY = 0.0f;
+    bool awaiting = false;
+    float sentX = 0.0f;
+    float sentY = 0.0f;
+    float sendYaw = 0.0f;
+    float sendPitch = 0.0f;
+    std::chrono::steady_clock::time_point sentAt{};
     bool havePrev = false;
     std::chrono::steady_clock::time_point lastCall{};
-    std::chrono::steady_clock::time_point calStart{};
     std::chrono::steady_clock::time_point gainLast{};
 };
 
-
-static bool sendAimStep(AimState& st, float errorYaw, float errorPitch, float sensitivity) {
-    float gain = aimstep::gain(sensitivity, st.gainLast);
+static bool sendAimStep(AimState& st, float errorYaw, float errorPitch, float smoothness) {
+    float gain = aimstep::gain(smoothness, st.gainLast, nullptr, false);
     int64_t stepX = 0;
     int64_t stepY = 0;
     bool deadzone = std::hypot(errorYaw, errorPitch) < 0.0006f;
     if (deadzone) {
         st.residualX = st.residualY = 0.0f;
     } else {
-        float wantX = -errorYaw * gain / st.kYaw;
-        float wantY = -errorPitch * gain / st.kPitch;
+        float wantX = -errorYaw * gain / st.k;
+        float wantY = -errorPitch * gain / st.k;
         float length = std::hypot(wantX, wantY);
         if (!std::isfinite(length))
             return false;
-        const float limit = 200.0f;
+        // Keep one step small. A wrong scale or a late game frame can then
+        // never turn the camera far past the target in a single step.
+        const float limit = 120.0f;
         if (length > limit) {
             wantX *= limit / length;
             wantY *= limit / length;
@@ -493,10 +494,6 @@ static bool sendAimStep(AimState& st, float errorYaw, float errorPitch, float se
     }
 
     bool posted = stepX != 0 || stepY != 0;
-    if (posted) {
-        st.accX += static_cast<float>(stepX);
-        st.accY += static_cast<float>(stepY);
-    }
 
     {
         std::lock_guard hold(traceLock);
@@ -512,7 +509,7 @@ static bool sendAimStep(AimState& st, float errorYaw, float errorPitch, float se
         e.c = static_cast<long long>(st.hwX);
         e.d = static_cast<long long>(st.hwY);
         e.f[0] = errorYaw; e.f[1] = errorPitch;
-        e.f[2] = st.kYaw; e.f[3] = st.kPitch;
+        e.f[2] = st.k; e.f[3] = st.k;
         e.f[4] = gain; e.f[5] = tLastQYaw; e.f[6] = tLastQPitch;
         e.f[7] = st.lastDYaw; e.f[8] = st.lastDPitch;
         e.flag = tLastClean;
@@ -537,26 +534,35 @@ static bool sendAimStep(AimState& st, float errorYaw, float errorPitch, float se
     CGEventSetIntegerValueField(event, kCGEventSourceUserData, clickEvent);
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
+    st.awaiting = true;
+    st.sentX = static_cast<float>(stepX);
+    st.sentY = static_cast<float>(stepY);
+    st.sendYaw = st.prevYaw;
+    st.sendPitch = st.prevPitch;
+    st.hwX = st.hwY = 0.0f;
+    st.sentAt = std::chrono::steady_clock::now();
     return true;
 }
 
 // Smooth mouse aim in camera-angle space.
 //
-// The old loop fed back screen-pixel error as raw mouse counts. Roblox turns
-// one mouse count into several screen pixels, so that loop had a gain far
-// above 1 and shook/overshot, especially at higher Roblox mouse speeds. Here
-// we compute the remaining yaw/pitch angle, turn a small fraction of it into
-// mouse counts, and learn the radians-per-count scale from the camera itself.
-bool aim(uintptr_t cam, const visual::Vec3& point, float sensitivity) {
+// We compute the remaining yaw/pitch angle, turn a small fraction of it into
+// mouse counts, and learn the radians-per-count scale from the camera. One
+// step is kept in flight at a time: the next step is sent only after the
+// camera shows the last one, and the scale is updated only from that matched
+// response. A late frame or a dropped event then never shrinks the scale and
+// makes the next step overshoot.
+bool aim(uintptr_t cam, const visual::Vec3& point, float smoothness) {
     static thread_local AimState st;
 
     int64_t hx = hwX.exchange(0, std::memory_order_relaxed);
     int64_t hy = hwY.exchange(0, std::memory_order_relaxed);
 
     auto resetTracking = [&]() {
-        st.accX = st.accY = 0.0f;
         st.hwX = st.hwY = 0.0f;
-        st.accYaw = st.accPitch = 0.0f;
+        st.residualX = st.residualY = 0.0f;
+        st.awaiting = false;
+        st.sentX = st.sentY = 0.0f;
         st.havePrev = false;
     };
 
@@ -603,59 +609,80 @@ bool aim(uintptr_t cam, const visual::Vec3& point, float sensitivity) {
     bool fresh = !st.havePrev || std::chrono::duration_cast<std::chrono::milliseconds>(now - st.lastCall).count() > 120;
     if (fresh) {
         resetTracking();
-        st.residualX = st.residualY = 0.0f;
-        st.calStart = now;
         st.prevYaw = yaw;
         st.prevPitch = pitch;
         st.lastDYaw = st.lastDPitch = 0.0f;
         st.havePrev = true;
         st.lastCall = now;
         // Discard mouse movement from before this aim press.
-        return sendAimStep(st, errorYaw, errorPitch, sensitivity);
+        return sendAimStep(st, errorYaw, errorPitch, smoothness);
     }
 
     st.lastCall = now;
-    st.hwX += static_cast<float>(hx);
-    st.hwY += static_cast<float>(hy);
+    if (st.awaiting) {
+        st.hwX += static_cast<float>(hx);
+        st.hwY += static_cast<float>(hy);
+    }
 
     float dyaw = wrapAngle(yaw - st.prevYaw);
     float dpitch = pitch - st.prevPitch;
     st.lastDYaw = dyaw;
     st.lastDPitch = dpitch;
-    if (std::fabs(dyaw) < 1.0f)
-        st.accYaw += dyaw;
-    if (std::fabs(dpitch) < 1.0f)
-        st.accPitch += dpitch;
     st.prevYaw = yaw;
     st.prevPitch = pitch;
 
-    // Every 40 ms, compare the camera turn we caused with the mouse counts we
-    // sent. Skip windows where the player moved the mouse by hand.
-    if (now - st.calStart >= std::chrono::milliseconds(40)) {
-        bool clean = std::fabs(st.hwX) <= 1.5f && std::fabs(st.hwY) <= 1.5f;
-        tLastClean = clean;
-        tLastQYaw = tLastQPitch = 0.0f;
-        if (clean) {
-            if (std::fabs(st.accX) >= 4.0f && std::fabs(st.accYaw) > 1e-6f) {
-                float q = st.accYaw / (-st.accX * st.kYaw);
-                tLastQYaw = q;
-                if (std::isfinite(q) && q > 0.0f) {
-                    q = std::clamp(q, 0.2f, 2.5f);
-                    st.kYaw = std::clamp(st.kYaw * (0.5f + 0.5f * q), 0.00005f, 0.05f);
+    // Mouse aim sends at 240 Hz but the game applies mouse events on display
+    // frames. Wait for the camera to show the last step before sending the
+    // next one; otherwise several steps stack up in one frame and the aim
+    // overshoots, especially with no smoothing.
+    if (st.awaiting) {
+        float sinceYaw = wrapAngle(yaw - st.sendYaw);
+        float sincePitch = pitch - st.sendPitch;
+        float expectedYaw = -st.sentX * st.k;
+        float expectedPitch = -st.sentY * st.k;
+        float expected = std::hypot(expectedYaw, expectedPitch);
+        bool resolved = false;
+        bool clean = false;
+        float appliedYaw = 0.0f;
+        if (expected > 1e-6f) {
+            // Remove the turn from hand movement so only our step is measured.
+            appliedYaw = sinceYaw + st.hwX * st.k;
+            float appliedPitch = sincePitch + st.hwY * st.k;
+            float projection = (appliedYaw * expectedYaw + appliedPitch * expectedPitch) / expected;
+            // Wait for most of the expected turn, so a camera that applies the
+            // move over two frames does not open the gate after the first part.
+            resolved = projection >= std::max(0.0005f, 0.75f * expected);
+        }
+        bool timedOut = now - st.sentAt > std::chrono::milliseconds(60);
+        if (resolved || timedOut) {
+            if (expected > 1e-6f) {
+                clean = std::fabs(st.hwX) <= 1.0f && std::fabs(st.hwY) <= 1.0f;
+                // Learn only from the yaw turn: a camera snap, recoil or a
+                // missed event is ignored, and gun recoil only moves pitch.
+                // A timeout still learns from a small but clear turn, so an
+                // overestimated scale shrinks instead of stalling.
+                bool clearYaw = std::fabs(appliedYaw) >= 0.0003f && appliedYaw * expectedYaw > 0.0f;
+                if (clean && std::fabs(expectedYaw) >= 0.002f && clearYaw) {
+                    float q = appliedYaw / expectedYaw;
+                    if (std::isfinite(q) && q >= 0.03f && q <= 20.0f) {
+                        float factor = 0.3f + 0.7f * std::clamp(q, 0.3f, 3.0f);
+                        st.k = std::clamp(st.k * factor, 0.0002f, 0.02f);
+                        tLastQYaw = q;
+                        tLastQPitch = q;
+                    }
                 }
             }
-            // Pitch is always 0.77x yaw in Roblox. Do not learn pitch
-            // separately: gun recoil and camera snaps corrupt it.
-            st.kPitch = st.kYaw * 0.77f;
+            tLastClean = clean;
+            { std::lock_guard hold(traceLock); if (clean) ++cCalClean; else ++cCalSkip; }
+            st.awaiting = false;
+            st.sentX = st.sentY = 0.0f;
+            st.hwX = st.hwY = 0.0f;
         }
-        { std::lock_guard hold(traceLock); if (clean) ++cCalClean; else ++cCalSkip; }
-        st.accX = st.accY = 0.0f;
-        st.hwX = st.hwY = 0.0f;
-        st.accYaw = st.accPitch = 0.0f;
-        st.calStart = now;
     }
 
-    return sendAimStep(st, errorYaw, errorPitch, sensitivity);
+    if (st.awaiting)
+        return true;
+    return sendAimStep(st, errorYaw, errorPitch, smoothness);
 }
 
 bool pressed(int code) {

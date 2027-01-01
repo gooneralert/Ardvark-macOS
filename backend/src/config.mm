@@ -329,8 +329,8 @@ void Data::read() {
     aimbot.wallcheck = boolean("aimbot", "wallcheck");
     aimbot.forcefieldcheck = boolean("aimbot", "forcefieldcheck");
     aimbot.humanoids = boolean("aimbot", "humanoids");
-    float sensitivity = number("aimbot", "sensitivity");
-    aimbot.sensitivity = sensitivity > 0.0f ? std::clamp(sensitivity, 0.05f, 40.0f) : 1.0f;
+    float smoothness = number("aimbot", "smoothness");
+    aimbot.smoothness = std::clamp(smoothness, 0.05f, 2.0f);
 
     fovcircle.enabled = boolean("fovcircle", "enabled");
     fovcircle.fill = boolean("fovcircle", "fill");
@@ -607,6 +607,38 @@ static void migrateColor(NSMutableDictionary* chams) {
     [chams removeObjectForKey:@"color_index"];
 }
 
+static BOOL migrateAimbot(NSMutableDictionary* aimbot) {
+    BOOL changed = NO;
+    id legacy = aimbot[@"sensitivity"];
+    if (legacy) {
+        double sensitivity = [legacy isKindOfClass:[NSNumber class]] && !boolean(legacy) ? [legacy doubleValue] : 1.0;
+        double mapped = std::isfinite(sensitivity) && sensitivity > 0.0 ? std::pow(sensitivity, -0.25) : 1.0;
+        mapped = std::round(std::clamp(mapped, 0.05, 2.0) * 100.0) / 100.0;
+        if (!aimbot[@"smoothness"])
+            aimbot[@"smoothness"] = @(mapped);
+        [aimbot removeObjectForKey:@"sensitivity"];
+        changed = YES;
+    }
+    id current = aimbot[@"smoothness"];
+    BOOL valid = [current isKindOfClass:[NSNumber class]] && !boolean(current) && std::isfinite([current doubleValue]);
+    if (!valid) {
+        aimbot[@"smoothness"] = @1.0;
+        changed = YES;
+    } else {
+        double n = [current doubleValue];
+        double clamped = std::clamp(n, 0.05, 2.0);
+        if (clamped != n) {
+            aimbot[@"smoothness"] = @(clamped);
+            changed = YES;
+        }
+    }
+    if (aimbot[@"silent_fov"]) {
+        [aimbot removeObjectForKey:@"silent_fov"];
+        changed = YES;
+    }
+    return changed;
+}
+
 std::vector<std::pair<std::string, std::vector<int>>> Data::toggles() const {
     @autoreleasepool {
         std::vector<std::pair<std::string, std::vector<int>>> out;
@@ -667,16 +699,7 @@ Data parse(const std::string& text) {
         }
         if ([root[@"aimbot"] isKindOfClass:[NSDictionary class]]) {
             NSMutableDictionary* aimbot = [root[@"aimbot"] mutableCopy];
-            BOOL changed = NO;
-            if (!aimbot[@"sensitivity"]) {
-                aimbot[@"sensitivity"] = @1.0;
-                changed = YES;
-            }
-            if (aimbot[@"silent_fov"]) {
-                [aimbot removeObjectForKey:@"silent_fov"];
-                changed = YES;
-            }
-            if (changed) {
+            if (migrateAimbot(aimbot)) {
                 NSMutableDictionary* updated = [root mutableCopy];
                 updated[@"aimbot"] = aimbot;
                 root = updated;
@@ -791,10 +814,10 @@ bool updateSettings(Data& data, const std::string& group, const std::string& jso
             } else if (bindable(group, [key UTF8String])) {
                 std::vector<int> codes;
                 valid = !boolean(after) && parse(after, codes, [key isEqualToString:@"trigger"]);
-            } else if (group == "aimbot" && [key isEqualToString:@"sensitivity"]) {
+            } else if (group == "aimbot" && [key isEqualToString:@"smoothness"]) {
                 valid = [after isKindOfClass:[NSNumber class]] && !boolean(after);
                 double n = valid ? [after doubleValue] : 0;
-                valid = valid && std::isfinite(n) && n >= 0.05 && n <= 40.0;
+                valid = valid && std::isfinite(n) && n >= 0.05 && n <= 2.0;
                 after = @(n);
             } else if (boolean(before)) {
                 valid = boolean(after);
@@ -956,16 +979,7 @@ bool State::load(const std::string& json) {
         }
         if ([root[@"aimbot"] isKindOfClass:[NSDictionary class]]) {
             NSMutableDictionary* aimbot = [root[@"aimbot"] mutableCopy];
-            BOOL changed = NO;
-            if (!aimbot[@"sensitivity"]) {
-                aimbot[@"sensitivity"] = @1.0;
-                changed = YES;
-            }
-            if (aimbot[@"silent_fov"]) {
-                [aimbot removeObjectForKey:@"silent_fov"];
-                changed = YES;
-            }
-            if (changed)
+            if (migrateAimbot(aimbot))
                 normalized[@"aimbot"] = aimbot;
         }
         if ([root[@"whitelist"] isKindOfClass:[NSDictionary class]]) {

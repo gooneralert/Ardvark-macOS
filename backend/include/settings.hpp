@@ -57,7 +57,7 @@ struct Values {
         bool wallcheck{};
         bool forcefieldcheck{};
         bool humanoids{};
-        float sensitivity{};
+        float smoothness{};
     } aimbot;
 
     struct {
