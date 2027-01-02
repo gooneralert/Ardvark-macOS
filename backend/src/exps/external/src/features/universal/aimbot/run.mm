@@ -25,6 +25,7 @@ int run(bool) {
             bool menu = false;
             if (!api::ready() || !features::on(features::Name::Aimbot)) {
                 activationReset();
+                input::aimReset();
                 silentReset();
                 target = 0;
                 input::wait(input::sequence(), 25);
@@ -34,6 +35,7 @@ int run(bool) {
 
             if (!localplayer::menuIsOpened(menu) || menu) {
                 activationReset();
+                input::aimReset();
                 silentPause();
                 target = 0;
                 input::wait(input::sequence(), 10);
@@ -84,6 +86,8 @@ int run(bool) {
                         spinPause();
                 }
             } else {
+                if (!focusedNow)
+                    input::aimReset();
                 silentReset();
                 target = 0;
                 input::wait(input::sequence(), 5);

@@ -43,7 +43,8 @@ void start() {
         fisch::appraise::run,
         fisch::extras::run,
         unlockkills::run,
-        pfmods::run
+        pfmods::run,
+        games::phantomforces::tracers::run
     }) {
         std::thread([client, run] {
             api::bind(client);

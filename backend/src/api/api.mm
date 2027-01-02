@@ -10,6 +10,9 @@
 #include <libproc.h>
 #include <limits>
 #include <csignal>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 namespace api {
 
@@ -21,6 +24,26 @@ static void quit(int) {
 
 bool stopping() {
     return closing.test(std::memory_order_relaxed);
+}
+
+// httplib marks its Server as decommissioned after one failed bind, so check
+// that a port is free before handing it to Server::start (same socket options).
+static bool portFree(uint16_t port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+        return false;
+
+    int yes = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+    bool free = bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+    close(fd);
+    return free;
 }
 
 std::vector<Process> robloxProcesses() {
@@ -154,6 +177,16 @@ Client::Client(const config::Data& defaults) : settings(std::make_shared<config:
             return {200, pfmods::state()};
         }
 
+        if (path == "pftracers/state") {
+            if (method != "GET")
+                return {405, {}};
+            if (!attached)
+                return {503, {}};
+
+            bind(this);
+            return {200, games::phantomforces::tracers::state()};
+        }
+
         return {405, {}};
     };
 }
@@ -205,10 +238,11 @@ void Client::clear() {
     game = 0;
     ++epoch;
 
-    std::scoped_lock hold(player.lock, npcs.lock, wall, playersLock);
+    std::scoped_lock hold(player.lock, npcs.lock, wall, playersLock, pfTracerLock);
 
     walls.reset();
     frames = {};
+    pfTracers.clear();
     fischFrames.clear();
     poses.clear();
     headshots.clear();
@@ -314,7 +348,19 @@ bool Core::update(std::vector<Process> list) {
         if (!client->attach(proc))
             return false;
 
-        if (!client->server.start(static_cast<uint16_t>(6760 + clients.size())))
+        // The frontend scans 6760-6775. Skip a port held by an older backend
+        // process so the new client can still connect.
+        bool listening = false;
+        for (uint16_t offset = 0; offset < 16; ++offset) {
+            uint16_t port = static_cast<uint16_t>(6760 + offset);
+            if (!portFree(port))
+                continue;
+
+            listening = client->server.start(port);
+            break;
+        }
+
+        if (!listening)
             return false;
 
         clients.push_back(std::move(client));

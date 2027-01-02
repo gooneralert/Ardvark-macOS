@@ -235,6 +235,16 @@ struct Values {
 
     struct {
         bool enabled{};
+        std::string style{"Rainbow"};
+        float fadeTime = 3.0f;
+        float thickness = 2.0f;
+        int segments = 5;
+        std::string primaryColor{"#ff0040"};
+        std::string secondaryColor{"#70001a"};
+    } pftracers;
+
+    struct {
+        bool enabled{};
         std::string tool;
     } btools;
 

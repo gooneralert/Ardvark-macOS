@@ -107,7 +107,7 @@ void Server::client(const httplib::Request& request, httplib::Response& response
         return;
     }
 
-    if (route && (feature == "execute" || feature == "game" || feature == "place" || feature == "aimdebug" || feature == "remote" || feature == "players" || feature.rfind("players/", 0) == 0 || feature == "instances" || feature.rfind("instances/", 0) == 0 || feature.rfind("position/", 0) == 0 || feature.rfind("fisch/", 0) == 0 || feature.rfind("pfmods/", 0) == 0)) {
+    if (route && (feature == "execute" || feature == "game" || feature == "place" || feature == "aimdebug" || feature == "remote" || feature == "players" || feature.rfind("players/", 0) == 0 || feature == "instances" || feature.rfind("instances/", 0) == 0 || feature.rfind("position/", 0) == 0 || feature.rfind("fisch/", 0) == 0 || feature.rfind("pfmods/", 0) == 0 || feature.rfind("pftracers/", 0) == 0)) {
         auto result = route(request.method, feature, request.body);
         response.status = result.first;
 

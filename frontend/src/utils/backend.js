@@ -51,6 +51,11 @@ async function connectBackend() {
             const [status] = await raw(candidate, "GET", "noclip");
             if (status !== 200) continue;
 
+            // An older backend build still running on this port has no tracer
+            // settings and answers 404 here. Skip it and try the next port.
+            const [featureStatus] = await raw(candidate, "GET", "pftracers");
+            if (featureStatus !== 200) continue;
+
             port = candidate;
             configReady = false;
             try {

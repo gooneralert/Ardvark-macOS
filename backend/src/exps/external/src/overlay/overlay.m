@@ -10,6 +10,7 @@ void updateFrames(uintptr_t base);
 float frameWidth(void);
 float frameHeight(void);
 void drawFrames(NSRect bounds, NSPoint mouse);
+void drawPFTracers(NSRect bounds);
 void drawFov(NSRect bounds, NSPoint mouse);
 void drawSilent(NSRect bounds, NSPoint mouse);
 void drawRadar(NSRect bounds);
@@ -111,6 +112,7 @@ static NSTimer* gTimer;
 static void drawFeatures(View* view) {
     NSPoint mouse = [view.window convertPointFromScreen:[NSEvent mouseLocation]];
     mouse = [view convertPoint:mouse fromView:nil];
+    drawPFTracers(view.bounds);
     drawFrames(view.bounds, mouse);
     drawFov(view.bounds, mouse);
     drawSilent(view.bounds, mouse);

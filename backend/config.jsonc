@@ -64,7 +64,7 @@
         "mode": "Camera", // "Camera", "Mouse", "Silent", "SilentGrab" (silentgrab only works in fling things and people), "PhantomSilent" (only works in phantom forces)
         "part": "Head", // "Head", "Torso", "ArmL", "ArmR", "LegL", "LegR", "Random", "Most Visible"
         "closest_to": "Mouse", // "Mouse", "Player", "Hybrid"
-        "smoothness": 1.0, // aim smoothing (0.05 - 2), 0.05 is least smoothing (almost locked), 2 is smoothest
+        "smoothness": 1.0, // aim smoothing (0 - 2), 0 is locked (no smoothing), 2 is smoothest
         "lock_on": true,
         "silent_helpers": true, // draw a line, ring and name on the silent aim target
         "teamcheck": true,
@@ -269,6 +269,17 @@
         "aimwalkspeed": false, // aiming walk speed multiplier
         "aimwalkspeed_mult": 1.0, // 1.0 - 4.0
         "crosshair": "Off" // "Off", "Small", "No Crosshair"
+    },
+
+    // Phantom Forces shot tracers (only active in place 292439477)
+    "pftracers": {
+        "enabled": false,
+        "style": "Rainbow", // "Solid", "Neon", "Pulse", "Rainbow", "Flicker", "Rope"
+        "fade_time": 3.0, // seconds, 0.1 - 10
+        "thickness": 2.0, // 0.5 - 10
+        "segments": 5, // 1 - 100
+        "primary_color": "#ff0040", // #rrggbb
+        "secondary_color": "#70001a" // #rrggbb
     },
 
     "btools": {

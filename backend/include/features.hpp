@@ -44,6 +44,7 @@ bool flyFocused();
 void update();
 bool position(const visual::State& state, visual::Vec2& point);
 bool aim(uintptr_t cam, const visual::Vec3& point, float smoothness = 1.0f);
+void aimReset();
 void traceLoop(bool focused, bool held, bool mouse);
 void tracePick(bool ok, int stage, uintptr_t target = 0);
 void traceWorker();
@@ -263,21 +264,21 @@ int run(bool background = false);
 namespace aimstep {
 
 // Time-based aim smoothing shared by mouse and camera aim (WeirdExt model).
-// The slider runs from 0.05 (almost locked, least smoothing) to 2
-// (smoothest). Higher values turn a smaller part of the error each step.
-inline float gain(float smoothness, std::chrono::steady_clock::time_point& last, float* stepSeconds = nullptr, bool resetLong = true) {
+// smoothness 0 means no smoothing: the aim turns the full error at once and
+// stays locked. Higher values turn a smaller part of the error each step,
+// with 2 the smoothest.
+inline float gain(float smoothness, std::chrono::steady_clock::time_point& last, float* stepSeconds = nullptr) {
     auto now = std::chrono::steady_clock::now();
     float elapsed = last.time_since_epoch().count() ? std::chrono::duration<float>(now - last).count() : 0.004f;
-    // A long pause starts a new aim press with a small step in camera aim.
-    // Mouse aim passes resetLong = false so a response timeout still counts
-    // as elapsed time and the next step is not tiny.
-    if (!(elapsed > 0.0f) || (resetLong && elapsed > 0.05f))
+    if (!(elapsed > 0.0f) || elapsed > 0.05f)
         elapsed = 0.004f;
     last = now;
     elapsed = std::clamp(elapsed, 0.001f, 0.05f);
     if (stepSeconds)
         *stepSeconds = elapsed;
-    smoothness = std::clamp(smoothness, 0.05f, 2.0f);
+    smoothness = std::clamp(smoothness, 0.0f, 2.0f);
+    if (smoothness <= 0.0f)
+        return 1.0f;
     // Rate falls with smoothness: 6/s at 1 (the old default speed) and 2/s
     // at 2 (the smoothest). Low values stay responsive while the top end
     // stays smooth across the whole slider.
@@ -457,7 +458,22 @@ int run(bool background = false);
 namespace wallcheck {
 
 bool visible(const visual::Vec3& origin, const visual::Vec3& target);
+// Nearest wall box hit along a normalized ray, as a distance in studs.
+bool raycast(const visual::Vec3& origin, const visual::Vec3& direction, float maxDistance, float& distance);
+// True once the current wall part list has been read at least once.
+bool loaded();
 int run(bool background = false);
+
+}
+
+namespace pftracers {
+
+// One Phantom Forces shot line from the muzzle to the hit point.
+struct Shot {
+    visual::Vec3 start{};
+    visual::Vec3 end{};
+    std::chrono::steady_clock::time_point at{};
+};
 
 }
 

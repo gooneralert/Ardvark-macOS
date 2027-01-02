@@ -63,7 +63,7 @@ extern "C" void updateFrames(uintptr_t base) {
     }
 
     visual::State state{};
-    if (config::current().fovcircle.enabled || config::current().radar.enabled || (config::current().desync.enabled && config::current().desync.showPosition) || silentOverlay())
+    if (config::current().fovcircle.enabled || config::current().radar.enabled || (config::current().desync.enabled && config::current().desync.showPosition) || silentOverlay() || config::current().pftracers.enabled)
         visual::state(base, state);
     frames.width = state.width;
     frames.height = state.height;
@@ -90,7 +90,7 @@ extern "C" uintptr_t rbxBase() { return memory::base(); }
 extern "C" bool showOverlay() {
     bool menu = false;
     bool open = localplayer::menuIsOpened(menu) && !menu;
-    return (open && features::on(features::Name::Esp) && !config::current().chams.enabled) || config::current().fovcircle.enabled || config::current().radar.enabled || (config::current().desync.enabled && config::current().desync.showPosition) || (open && silentOverlay()) || (open && fisch::extras::espOn() && fisch::inPlace());
+    return (open && features::on(features::Name::Esp) && !config::current().chams.enabled) || config::current().fovcircle.enabled || config::current().radar.enabled || (config::current().desync.enabled && config::current().desync.showPosition) || (open && silentOverlay()) || (open && config::current().pftracers.enabled && games::phantomforces::inPlace()) || (open && fisch::extras::espOn() && fisch::inPlace());
 }
 
 namespace overlay {

@@ -8,7 +8,7 @@ const sizes = {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const decimalsOf = (step) => String(step).split(".")[1]?.length ?? 0;
 
-export function Slider({ value = 0, min = 0, max = 100, step = 1, onChange, size = "md", label, unit = "", className = "" }) {
+export function Slider({ value = 0, min = 0, max = 100, step = 1, jump, onChange, size = "md", label, unit = "", className = "" }) {
     const s = sizes[size] ?? sizes.md;
     const trackRef = useRef(null);
     const [dragging, setDragging] = useState(false);
@@ -16,9 +16,25 @@ export function Slider({ value = 0, min = 0, max = 100, step = 1, onChange, size
     const cancelled = useRef(false);
 
     const range = max - min;
-    const current = clamp(value, min, max);
+    const decimals = decimalsOf(step);
+    // An optional jump skips the small values above min (for example 0 -> 0.2).
+    const gap = jump && jump > min && jump < max ? jump : null;
+    const snapValue = (number) => (gap && number > min && number < gap ? gap : number);
+    const snap = (number) => {
+        const rounded = Number(Number(number).toFixed(decimals));
+        if (!Number.isFinite(rounded)) return min;
+        if (gap && rounded > min && rounded < gap) return gap;
+        return clamp(rounded, min, max);
+    };
+    const stepFrom = (from, delta) => {
+        if (gap && delta > 0 && from < gap) return gap;
+        if (gap && delta < 0 && from > min && from <= gap) return min;
+        return from + delta;
+    };
+    const raw = Number.isFinite(value) ? value : min;
+    const current = clamp(snapValue(raw), min, max);
     const progress = range > 0 ? (current - min) / range : 0;
-    const shown = Number.isFinite(value) ? Math.max(min, value) : current;
+    const shown = Number.isFinite(value) ? Math.max(min, snapValue(raw)) : current;
     const text = draft ?? String(shown);
 
     const commit = () => {
@@ -29,7 +45,7 @@ export function Slider({ value = 0, min = 0, max = 100, step = 1, onChange, size
         if (skip || !typed) return;
         const number = Number(typed);
         if (!Number.isFinite(number)) return;
-        const next = Number(Math.max(min, number).toFixed(decimalsOf(step)));
+        const next = snap(number);
         if (next !== shown) onChange?.(next);
     };
 
@@ -44,7 +60,7 @@ export function Slider({ value = 0, min = 0, max = 100, step = 1, onChange, size
         const usable = rect.width - s.knob;
         const ratio = usable > 0 ? clamp((clientX - rect.left - s.knob / 2) / usable, 0, 1) : 0;
         const stepped = Math.round((ratio * range) / step) * step + min;
-        return clamp(Number(stepped.toFixed(decimalsOf(step))), min, max);
+        return snap(stepped);
     };
 
     const latest = useRef({});
@@ -69,17 +85,21 @@ export function Slider({ value = 0, min = 0, max = 100, step = 1, onChange, size
     };
 
     const onKeyDown = (event) => {
-        const next = {
-            ArrowLeft: current - step,
-            ArrowDown: current - step,
-            ArrowRight: current + step,
-            ArrowUp: current + step,
-            Home: min,
-            End: max,
-        }[event.key];
-        if (next === undefined) return;
+        const delta = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -step
+            : event.key === "ArrowRight" || event.key === "ArrowUp" ? step
+                : 0;
+        let next;
+        if (delta)
+            next = stepFrom(current, delta);
+        else if (event.key === "Home")
+            next = min;
+        else if (event.key === "End")
+            next = max;
+        else
+            return;
         event.preventDefault();
-        onChange?.(clamp(Number(next.toFixed(decimalsOf(step))), min, max));
+        const result = snap(next);
+        if (result !== current) onChange?.(result);
     };
 
     const glide = dragging ? "" : "transition-[left,width] duration-175 ease-slow";

@@ -90,19 +90,24 @@ static ScenePair parts(bool wallsOn, bool radarOn) {
     auto walls = wallsOn ? std::make_shared<std::vector<basepart::Data>>() : nullptr;
     auto radar = radarOn ? std::make_shared<std::vector<basepart::Data>>() : nullptr;
     std::vector<uintptr_t> pending{workspace};
-    std::unordered_set<uintptr_t> characters;
+    std::unordered_set<uintptr_t> ignored;
     std::unordered_set<uintptr_t> seen;
     for (auto player : gov::players())
-        characters.insert(gov::character(player));
+        ignored.insert(gov::character(player));
     if (config::current().triggerbot.humanoids || config::current().aimbot.humanoids) {
         for (const auto& model : humanoids::models())
-            characters.insert(model.inst);
+            ignored.insert(model.inst);
+    }
+    // The viewmodel gun lives under the camera; it must never count as a wall.
+    for (auto child : instance::children(workspace)) {
+        if (instance::className(child) == "Camera")
+            ignored.insert(child);
     }
 
     while (!pending.empty()) {
         auto inst = pending.back();
         pending.pop_back();
-        if (!memory::valid(inst) || characters.count(inst) || !seen.insert(inst).second)
+        if (!memory::valid(inst) || ignored.count(inst) || !seen.insert(inst).second)
             continue;
 
         if (basepart::isaBasePart(instance::className(inst))) {
@@ -181,6 +186,78 @@ bool visible(const visual::Vec3& origin, const visual::Vec3& target) {
     return true;
 }
 
+static bool hitDistance(const basepart::Data& part, const visual::Vec3& origin, const visual::Vec3& direction, float distance, float& out) {
+    auto pos = basepart::local(part, origin);
+    auto ray = basepart::localVector(part, direction);
+    float p[] = {pos.x, pos.y, pos.z};
+    float d[] = {ray.x, ray.y, ray.z};
+    float half[] = {part.size.x * 0.5f, part.size.y * 0.5f, part.size.z * 0.5f};
+    float near = 0;
+    float far = distance;
+
+    for (int i = 0; i < 3; i++) {
+        if (std::abs(d[i]) < 0.00001f) {
+            if (p[i] < -half[i] || p[i] > half[i])
+                return false;
+            continue;
+        }
+
+        float first = (-half[i] - p[i]) / d[i];
+        float second = (half[i] - p[i]) / d[i];
+        if (first > second)
+            std::swap(first, second);
+        near = std::max(near, first);
+        far = std::min(far, second);
+        if (near > far)
+            return false;
+    }
+
+    if (near <= 0.001f || near >= distance)
+        return false;
+    out = near;
+    return true;
+}
+
+bool raycast(const visual::Vec3& origin, const visual::Vec3& direction, float maxDistance, float& distance) {
+    if (!std::isfinite(maxDistance) || maxDistance <= 0.0f)
+        return false;
+    visual::Vec3 dir = direction;
+    if (!visual::unit(dir))
+        return false;
+
+    Scene parts;
+    {
+        auto* client = api::current();
+        if (!client)
+            return false;
+        std::lock_guard hold(client->wall);
+        parts = client->walls;
+    }
+    if (!parts)
+        return false;
+
+    bool found = false;
+    float best = maxDistance;
+    for (const auto& part : *parts) {
+        float hit = 0.0f;
+        if (hitDistance(part, origin, dir, best, hit) && hit < best) {
+            best = hit;
+            found = true;
+        }
+    }
+    if (found)
+        distance = best;
+    return found;
+}
+
+bool loaded() {
+    auto* client = api::current();
+    if (!client)
+        return false;
+    std::lock_guard hold(client->wall);
+    return client->walls != nullptr;
+}
+
 int run(bool) {
     while (true) {
         bool ready = api::ready();
@@ -188,7 +265,8 @@ int run(bool) {
         const auto& radar = config::current().radar;
         bool mostVisible = aim.part == "Most Visible";
         bool checking = features::on(features::Name::Aimbot) && (aim.wallcheck || mostVisible || aimbot::silent());
-        bool wallsOn = features::on(features::Name::Triggerbot) || checking;
+        bool pfTracers = config::current().pftracers.enabled && games::phantomforces::active();
+        bool wallsOn = features::on(features::Name::Triggerbot) || checking || pfTracers;
         bool radarOn = radar.enabled && radar.buildings;
         if (!ready || (!wallsOn && !radarOn)) {
             auto* client = api::current();

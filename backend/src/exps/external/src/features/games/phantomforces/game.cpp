@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <atomic>
+#include <cctype>
 #include <mutex>
 #include <thread>
 #include <pthread.h>
@@ -995,6 +996,511 @@ bool localTracer(visual::Vec3& out) {
         return false;
     out = data.pos;
     return true;
+}
+
+// Shot tracers: one fading line from the muzzle to where each bullet lands.
+// A shot is detected the same way as the Lua script: the HUD ammo label
+// (PlayerGui.HudScreenGui.Main.DisplayStatus.TextMagCount) drops. The muzzle is
+// the first non-arm part with a SpecialMesh under a Model child of the camera,
+// with the local head as the fallback. The end point comes from the wall box
+// raycast plus the Phantom Forces player parts, or 1000 studs when it hits
+// nothing.
+namespace tracers {
+
+namespace {
+
+constexpr float maxRange = 1000.0f;
+constexpr size_t maxShots = 20;
+constexpr auto maxFade = std::chrono::seconds(10);
+
+// Live values for /pftracers/state, so a live run can show which step is
+// missing if no tracer appears.
+struct Status {
+    std::atomic<bool> enabled{false};
+    std::atomic<bool> attached{false};
+    std::atomic<bool> round{false};
+    std::atomic<bool> focused{false};
+    std::atomic<bool> label{false};
+    std::atomic<uint64_t> textOffset{0};
+    std::atomic<int> ammo{-1};
+    std::atomic<bool> weapon{false};
+    std::atomic<uint64_t> shotsTotal{0};
+    std::atomic<uint64_t> lastShotMs{0};
+};
+
+Status gStatus;
+
+uint64_t traceNowMs() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+struct Placement {
+    bool active = false;
+    uptr player = 0;
+    uptr model = 0;
+};
+
+Placement placement() {
+    auto snap = getSnapshot();
+    return {snap.active, snap.localPlayer, snap.localModel};
+}
+
+bool parseAmmo(const std::string& text, int& out) {
+    size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+        return false;
+    size_t last = text.find_last_not_of(" \t\r\n");
+    if (last - first + 1 > 3)
+        return false;
+    int value = 0;
+    for (size_t i = first; i <= last; ++i) {
+        if (text[i] < '0' || text[i] > '9')
+            return false;
+        value = value * 10 + (text[i] - '0');
+    }
+    out = value;
+    return true;
+}
+
+bool ammoText(uptr label, uptr off, int& out) {
+    if (!memory::valid(label) || !off)
+        return false;
+    uptr value = memory::read<uptr>(label + off);
+    if (!memory::valid(value))
+        return false;
+    return parseAmmo(memory::readString(value, 16), out);
+}
+
+// Finds the Text field of the ammo label: a pointer to a short digit string.
+uptr scanAmmoOffset(uptr label, int& out) {
+    if (!memory::valid(label))
+        return 0;
+    int value = 0;
+    for (uptr off = 0x100; off < 0x2000; off += 8) {
+        if (ammoText(label, off, value)) {
+            out = value;
+            return off;
+        }
+    }
+    return 0;
+}
+
+uptr ammoLabel(uptr player) {
+    if (!memory::valid(player))
+        return 0;
+    uptr gui = 0;
+    for (auto child : instance::children(player)) {
+        if (instance::className(child) == "PlayerGui") {
+            gui = child;
+            break;
+        }
+    }
+    uptr hud = childByName(gui, "HudScreenGui");
+    uptr main = childByName(hud, "Main");
+    uptr status = childByName(main, "DisplayStatus");
+    return childByName(status, "TextMagCount");
+}
+
+uptr cameraObject() {
+    auto workspace = services::WorkspaceService();
+    if (memory::valid(workspace)) {
+        for (auto child : instance::children(workspace)) {
+            if (instance::className(child) == "Camera")
+                return child;
+        }
+    }
+    auto camera = localplayer::camera();
+    return memory::valid(camera) ? camera : 0;
+}
+
+bool armName(uptr inst) {
+    std::string name = instance::name(inst);
+    for (char& c : name)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return name.find("arm") != std::string::npos || name.find("sleeve") != std::string::npos ||
+        name.find("skintone") != std::string::npos || name.find("hand") != std::string::npos;
+}
+
+bool armPart(uptr inst, uptr camera) {
+    uptr current = inst;
+    for (int depth = 0; depth < 16 && memory::valid(current) && current != camera; ++depth) {
+        if (armName(current))
+            return true;
+        current = instance::parent(current);
+    }
+    return false;
+}
+
+// Same order as Roblox GetDescendants: depth first, children in tree order.
+uptr scanMuzzleNode(uptr node, uptr camera, int depth, int& visited) {
+    if (!memory::valid(node) || depth > 32 || visited >= 512)
+        return 0;
+    ++visited;
+    if (basepart::isaBasePart(instance::className(node)) && !armPart(node, camera)) {
+        for (auto child : instance::children(node)) {
+            if (instance::className(child) == "SpecialMesh")
+                return node;
+        }
+    }
+    for (auto child : instance::children(node)) {
+        uptr found = scanMuzzleNode(child, camera, depth + 1, visited);
+        if (found)
+            return found;
+    }
+    return 0;
+}
+
+uptr scanMuzzle(uptr camera) {
+    if (!memory::valid(camera))
+        return 0;
+    for (auto model : instance::children(camera)) {
+        if (instance::className(model) != "Model")
+            continue;
+        int visited = 0;
+        for (auto child : instance::children(model)) {
+            uptr found = scanMuzzleNode(child, camera, 0, visited);
+            if (found)
+                return found;
+        }
+    }
+    return 0;
+}
+
+uptr localHead(uptr model) {
+    if (!memory::valid(model))
+        return 0;
+    uptr named = 0;
+    for (auto child : instance::children(model)) {
+        if (instance::className(child) != "Part")
+            continue;
+        if (!named && instance::name(child) == "Head")
+            named = child;
+        for (auto node : instance::children(child)) {
+            if (instance::className(node) == "BillboardGui")
+                return child;
+        }
+    }
+    return named;
+}
+
+bool boxHit(const basepart::Data& part, const visual::Vec3& origin, const visual::Vec3& direction, float limit, float& distance) {
+    auto pos = basepart::local(part, origin);
+    auto ray = basepart::localVector(part, direction);
+    float p[] = {pos.x, pos.y, pos.z};
+    float d[] = {ray.x, ray.y, ray.z};
+    float half[] = {part.size.x * 0.5f, part.size.y * 0.5f, part.size.z * 0.5f};
+    float near = 0.0f;
+    float far = limit;
+    for (int i = 0; i < 3; ++i) {
+        if (std::abs(d[i]) < 0.00001f) {
+            if (p[i] < -half[i] || p[i] > half[i])
+                return false;
+            continue;
+        }
+        float first = (-half[i] - p[i]) / d[i];
+        float second = (half[i] - p[i]) / d[i];
+        if (first > second)
+            std::swap(first, second);
+        near = std::max(near, first);
+        far = std::min(far, second);
+        if (near > far)
+            return false;
+    }
+    if (near <= 0.01f || near >= limit)
+        return false;
+    distance = near;
+    return true;
+}
+
+visual::Vec3 shotEnd(const visual::Vec3& start, const visual::Vec3& direction) {
+    float limit = maxRange;
+    float distance = 0.0f;
+    if (wallcheck::raycast(start, direction, limit, distance))
+        limit = distance;
+    struct Slot {
+        uptr inst;
+        Body body;
+    };
+    for (const auto& entry : players()) {
+        const Slot slots[] = {
+            {entry.head, Body::Head}, {entry.torso, Body::Torso},
+            {entry.armL, Body::Limb}, {entry.armR, Body::Limb},
+            {entry.legL, Body::Limb}, {entry.legR, Body::Limb}
+        };
+        for (const auto& slot : slots) {
+            basepart::Data data{};
+            if (slot.inst && part(slot.inst, data, slot.body) && boxHit(data, start, direction, limit, distance))
+                limit = distance;
+        }
+    }
+    return {start.x + direction.x * limit, start.y + direction.y * limit, start.z + direction.z * limit};
+}
+
+bool traceShot(api::Client* client, uptr weapon) {
+    basepart::Data data{};
+    if (!client || !weapon || !memory::valid(weapon) || !part(weapon, data, Body::Limb))
+        return false;
+    // Wait for the first wall scan: a ray with no wall list would run 1000
+    // studs through the map.
+    if (!wallcheck::loaded())
+        return false;
+    visual::Vec3 start = data.pos;
+    visual::Vec3 direction{-data.rotation[2], -data.rotation[5], -data.rotation[8]};
+    if (!std::isfinite(start.x) || !std::isfinite(start.y) || !std::isfinite(start.z) || !visual::unit(direction))
+        return false;
+    visual::Vec3 end = shotEnd(start, direction);
+    auto now = std::chrono::steady_clock::now();
+    std::lock_guard hold(client->pfTracerLock);
+    auto& shots = client->pfTracers;
+    shots.erase(std::remove_if(shots.begin(), shots.end(), [&](const pftracers::Shot& shot) {
+        return now - shot.at > maxFade;
+    }), shots.end());
+    while (shots.size() >= maxShots)
+        shots.erase(shots.begin());
+    shots.push_back(pftracers::Shot{start, end, now});
+    gStatus.shotsTotal.fetch_add(1);
+    gStatus.lastShotMs.store(traceNowMs());
+    return true;
+}
+
+void clearShots(api::Client* client) {
+    if (!client)
+        return;
+    std::lock_guard hold(client->pfTracerLock);
+    client->pfTracers.clear();
+}
+
+void pruneShots(api::Client* client, std::chrono::steady_clock::time_point now) {
+    if (!client)
+        return;
+    std::lock_guard hold(client->pfTracerLock);
+    auto& shots = client->pfTracers;
+    shots.erase(std::remove_if(shots.begin(), shots.end(), [&](const pftracers::Shot& shot) {
+        return now - shot.at > maxFade;
+    }), shots.end());
+}
+
+} // namespace
+
+int run(bool) {
+    auto* client = api::current();
+    if (!client)
+        return 0;
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
+    bool active = false;
+    bool lastValid = false;
+    bool wasEnabled = false;
+    bool weaponFresh = false;
+    int lastAmmo = 0;
+    int fails = 0;
+    int pendingCount = 0;
+    uptr localPlayer = 0;
+    uptr localModel = 0;
+    uptr label = 0;
+    uptr textOff = 0;
+    uptr pendingOff = 0;
+    uptr camera = 0;
+    uptr weapon = 0;
+    auto now = std::chrono::steady_clock::now();
+    auto nextLocal = now;
+    auto nextLabel = now;
+    auto nextScan = now;
+    auto nextWeapon = now;
+
+    auto resolveWeapon = [&]() -> uptr {
+        camera = cameraObject();
+        uptr found = scanMuzzle(camera);
+        if (!found)
+            found = localHead(localModel);
+        return found;
+    };
+
+    while (!api::stopping()) {
+        now = std::chrono::steady_clock::now();
+        bool configured = config::current().pftracers.enabled;
+        gStatus.enabled.store(configured);
+        if (!api::ready() || !games::phantomforces::inPlace() || !configured) {
+            if (wasEnabled) {
+                clearShots(client);
+                wasEnabled = false;
+            }
+            active = false;
+            lastValid = false;
+            weaponFresh = false;
+            label = 0;
+            pendingOff = 0;
+            pendingCount = 0;
+            weapon = 0;
+            camera = 0;
+            gStatus.attached.store(false);
+            gStatus.round.store(false);
+            gStatus.focused.store(false);
+            gStatus.label.store(false);
+            gStatus.textOffset.store(0);
+            gStatus.ammo.store(-1);
+            gStatus.weapon.store(false);
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            continue;
+        }
+        wasEnabled = true;
+        gStatus.attached.store(true);
+
+        if (!input::robloxFocused()) {
+            lastValid = false;
+            gStatus.focused.store(false);
+            gStatus.ammo.store(-1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
+        gStatus.focused.store(true);
+
+        if (now >= nextLocal) {
+            nextLocal = now + std::chrono::milliseconds(250);
+            auto place = placement();
+            active = place.active && place.player != 0;
+            gStatus.round.store(active);
+            if (place.player != localPlayer)
+                nextLabel = now;
+            localPlayer = place.player;
+            localModel = place.model;
+            if (!active) {
+                clearShots(client);
+                lastValid = false;
+                weaponFresh = false;
+                label = 0;
+                pendingOff = 0;
+                pendingCount = 0;
+                weapon = 0;
+                gStatus.label.store(false);
+                gStatus.ammo.store(-1);
+                gStatus.weapon.store(false);
+            }
+        }
+        if (!active) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            continue;
+        }
+
+        if (now >= nextLabel || (label && !memory::valid(label))) {
+            nextLabel = now + std::chrono::milliseconds(500);
+            label = ammoLabel(localPlayer);
+        }
+        gStatus.label.store(label != 0);
+        if (!label) {
+            lastValid = false;
+            gStatus.ammo.store(-1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            continue;
+        }
+
+        int ammo = 0;
+        bool parsed = false;
+        if (textOff) {
+            parsed = ammoText(label, textOff, ammo);
+            if (parsed) {
+                fails = 0;
+            } else if (++fails >= 40) {
+                textOff = 0;
+                pendingOff = 0;
+                pendingCount = 0;
+                fails = 0;
+            }
+        } else if (pendingOff) {
+            int value = 0;
+            if (ammoText(label, pendingOff, value)) {
+                // Three matching reads in a row before the Text field is trusted.
+                if (++pendingCount >= 3) {
+                    textOff = pendingOff;
+                    pendingOff = 0;
+                    pendingCount = 0;
+                    ammo = value;
+                    parsed = true;
+                }
+            } else {
+                pendingOff = 0;
+                pendingCount = 0;
+            }
+        } else if (now >= nextScan) {
+            nextScan = now + std::chrono::milliseconds(150);
+            int value = 0;
+            uptr found = scanAmmoOffset(label, value);
+            if (found) {
+                pendingOff = found;
+                pendingCount = 0;
+            }
+        }
+        gStatus.textOffset.store(textOff);
+        gStatus.ammo.store(parsed ? ammo : -1);
+
+        if (parsed) {
+            if (lastValid && ammo < lastAmmo) {
+                // Rescan the viewmodel now: a weapon switch also changes the
+                // ammo number and must not draw a tracer.
+                uptr found = resolveWeapon();
+                if (found && found != weapon) {
+                    if (weapon)
+                        weaponFresh = true;
+                    weapon = found;
+                }
+                if (found && found == weapon && !weaponFresh)
+                    traceShot(client, weapon);
+                nextWeapon = now + std::chrono::milliseconds(500);
+            }
+            lastAmmo = ammo;
+            lastValid = true;
+            weaponFresh = false;
+        } else {
+            lastValid = false;
+        }
+        gStatus.weapon.store(weapon != 0);
+
+        if (now >= nextWeapon) {
+            nextWeapon = now + std::chrono::milliseconds(500);
+            uptr found = resolveWeapon();
+            if (found && found != weapon) {
+                // A changed viewmodel part means a weapon switch or fresh
+                // spawn; the first ammo sample that follows is not a shot.
+                if (weapon)
+                    weaponFresh = true;
+                weapon = found;
+                gStatus.weapon.store(true);
+            }
+            pruneShots(client, now);
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(6));
+    }
+    return 0;
+}
+
+std::string state() {
+    int shots = 0;
+    if (auto* client = api::current()) {
+        std::lock_guard hold(client->pfTracerLock);
+        shots = static_cast<int>(client->pfTracers.size());
+    }
+    uint64_t last = gStatus.lastShotMs.load();
+    uint64_t ago = last ? traceNowMs() - last : 0;
+    bool attached = api::ready();
+    std::string out = "{";
+    out += "\"enabled\":" + std::string(gStatus.enabled.load() ? "true" : "false");
+    out += ",\"attached\":" + std::string(attached ? "true" : "false");
+    out += ",\"worker\":" + std::string(gStatus.attached.load() ? "true" : "false");
+    out += ",\"round\":" + std::string(gStatus.round.load() ? "true" : "false");
+    out += ",\"focused\":" + std::string(gStatus.focused.load() ? "true" : "false");
+    out += ",\"label\":" + std::string(gStatus.label.load() ? "true" : "false");
+    out += ",\"textOffset\":" + std::to_string(gStatus.textOffset.load());
+    out += ",\"ammo\":" + std::to_string(gStatus.ammo.load());
+    out += ",\"weapon\":" + std::string(gStatus.weapon.load() ? "true" : "false");
+    out += ",\"walls\":" + std::string(wallcheck::loaded() ? "true" : "false");
+    out += ",\"shots\":" + std::to_string(shots);
+    out += ",\"shotsTotal\":" + std::to_string(gStatus.shotsTotal.load());
+    out += ",\"lastShotAgoMs\":" + std::to_string(ago);
+    out += "}";
+    return out;
+}
+
 }
 
 }

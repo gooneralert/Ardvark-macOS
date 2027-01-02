@@ -280,6 +280,24 @@ std::vector<int> Data::binding(const char* group, const char* field) const {
     return out;
 }
 
+// The smoothness slider jumps from 0 (locked) to 0.2, so values in that gap
+// snap to 0.2.
+static double aimSmoothness(double value) {
+    if (value <= 0.0)
+        return 0.0;
+    return std::clamp(value, 0.2, 2.0);
+}
+
+static bool hexColor(const std::string& value) {
+    if (value.size() != 7 || value[0] != '#')
+        return false;
+    for (size_t i = 1; i < value.size(); ++i) {
+        if (!std::isxdigit(static_cast<unsigned char>(value[i])))
+            return false;
+    }
+    return true;
+}
+
 void Data::read() {
     whitelist.aimbotUniversal = boolean("whitelist", "aimbot_universal");
     whitelist.espUniversal = boolean("whitelist", "esp_universal");
@@ -330,7 +348,7 @@ void Data::read() {
     aimbot.forcefieldcheck = boolean("aimbot", "forcefieldcheck");
     aimbot.humanoids = boolean("aimbot", "humanoids");
     float smoothness = number("aimbot", "smoothness");
-    aimbot.smoothness = std::clamp(smoothness, 0.05f, 2.0f);
+    aimbot.smoothness = static_cast<float>(aimSmoothness(smoothness));
 
     fovcircle.enabled = boolean("fovcircle", "enabled");
     fovcircle.fill = boolean("fovcircle", "fill");
@@ -455,6 +473,32 @@ void Data::read() {
     pfmods.crosshair = text("pfmods", "crosshair");
     if (pfmods.crosshair != "Small" && pfmods.crosshair != "No Crosshair")
         pfmods.crosshair = "Off";
+
+    pftracers.enabled = boolean("pftracers", "enabled");
+    pftracers.style = text("pftracers", "style");
+    if (pftracers.style != "Solid" && pftracers.style != "Neon" && pftracers.style != "Pulse" &&
+        pftracers.style != "Rainbow" && pftracers.style != "Flicker" && pftracers.style != "Rope")
+        pftracers.style = "Rainbow";
+    {
+        id fade = value(*this, "pftracers", "fade_time");
+        bool fadeNumber = [fade isKindOfClass:[NSNumber class]] && CFGetTypeID((__bridge CFTypeRef)fade) != CFBooleanGetTypeID();
+        float fadeValue = fadeNumber ? [fade floatValue] : 3.0f;
+        pftracers.fadeTime = std::isfinite(fadeValue) ? std::clamp(fadeValue, 0.1f, 10.0f) : 3.0f;
+        id thick = value(*this, "pftracers", "thickness");
+        bool thickNumber = [thick isKindOfClass:[NSNumber class]] && CFGetTypeID((__bridge CFTypeRef)thick) != CFBooleanGetTypeID();
+        float thickValue = thickNumber ? [thick floatValue] : 2.0f;
+        pftracers.thickness = std::isfinite(thickValue) ? std::clamp(thickValue, 0.5f, 10.0f) : 2.0f;
+        id seg = value(*this, "pftracers", "segments");
+        bool segNumber = [seg isKindOfClass:[NSNumber class]] && CFGetTypeID((__bridge CFTypeRef)seg) != CFBooleanGetTypeID();
+        int segValue = segNumber ? [seg intValue] : 5;
+        pftracers.segments = std::clamp(segValue, 1, 100);
+    }
+    pftracers.primaryColor = text("pftracers", "primary_color");
+    if (!hexColor(pftracers.primaryColor))
+        pftracers.primaryColor = "#ff0040";
+    pftracers.secondaryColor = text("pftracers", "secondary_color");
+    if (!hexColor(pftracers.secondaryColor))
+        pftracers.secondaryColor = "#70001a";
 
     btools.enabled = boolean("btools", "enabled");
     btools.tool = text("btools", "tool");
@@ -613,7 +657,7 @@ static BOOL migrateAimbot(NSMutableDictionary* aimbot) {
     if (legacy) {
         double sensitivity = [legacy isKindOfClass:[NSNumber class]] && !boolean(legacy) ? [legacy doubleValue] : 1.0;
         double mapped = std::isfinite(sensitivity) && sensitivity > 0.0 ? std::pow(sensitivity, -0.25) : 1.0;
-        mapped = std::round(std::clamp(mapped, 0.05, 2.0) * 100.0) / 100.0;
+        mapped = std::round(aimSmoothness(mapped) * 100.0) / 100.0;
         if (!aimbot[@"smoothness"])
             aimbot[@"smoothness"] = @(mapped);
         [aimbot removeObjectForKey:@"sensitivity"];
@@ -626,7 +670,7 @@ static BOOL migrateAimbot(NSMutableDictionary* aimbot) {
         changed = YES;
     } else {
         double n = [current doubleValue];
-        double clamped = std::clamp(n, 0.05, 2.0);
+        double clamped = aimSmoothness(n);
         if (clamped != n) {
             aimbot[@"smoothness"] = @(clamped);
             changed = YES;
@@ -817,15 +861,18 @@ bool updateSettings(Data& data, const std::string& group, const std::string& jso
             } else if (group == "aimbot" && [key isEqualToString:@"smoothness"]) {
                 valid = [after isKindOfClass:[NSNumber class]] && !boolean(after);
                 double n = valid ? [after doubleValue] : 0;
-                valid = valid && std::isfinite(n) && n >= 0.05 && n <= 2.0;
+                valid = valid && std::isfinite(n) && aimSmoothness(n) == n;
                 after = @(n);
             } else if (boolean(before)) {
                 valid = boolean(after);
             } else if ([before isKindOfClass:[NSNumber class]]) {
+                // These tracer fields stay floats even when a saved whole number
+                // (like 3) was loaded as an integer NSNumber.
+                bool tracerFloat = group == "pftracers" && ([key isEqualToString:@"fade_time"] || [key isEqualToString:@"thickness"]);
                 valid = [after isKindOfClass:[NSNumber class]] && !boolean(after);
                 double n = valid ? [after doubleValue] : 0;
                 valid = valid && std::isfinite(n);
-                if (CFNumberIsFloatType((__bridge CFNumberRef)before)) {
+                if (tracerFloat || CFNumberIsFloatType((__bridge CFNumberRef)before)) {
                     valid = valid && std::abs(n) <= std::numeric_limits<float>::max();
                     if (group == "radar" && [key isEqualToString:@"roof_opacity"])
                         valid = valid && n >= 0 && n <= 100;
@@ -833,6 +880,10 @@ bool updateSettings(Data& data, const std::string& group, const std::string& jso
                         valid = valid && n >= 0 && n <= 100;
                     if (group == "pfmods" && [key isEqualToString:@"aimwalkspeed_mult"])
                         valid = valid && n >= 1.0 && n <= 4.0;
+                    if (group == "pftracers" && [key isEqualToString:@"fade_time"])
+                        valid = valid && n >= 0.1 && n <= 10.0;
+                    if (group == "pftracers" && [key isEqualToString:@"thickness"])
+                        valid = valid && n >= 0.5 && n <= 10.0;
                     after = @(n);
                 } else {
                     valid = valid && n == std::trunc(n) &&
@@ -840,6 +891,8 @@ bool updateSettings(Data& data, const std::string& group, const std::string& jso
                         n <= std::numeric_limits<int>::max();
                     if (group == "hitsounds" && [key isEqualToString:@"volume"])
                         valid = valid && n >= 0 && n <= 100;
+                    if (group == "pftracers" && [key isEqualToString:@"segments"])
+                        valid = valid && n >= 1 && n <= 100;
                     if (valid) after = @(static_cast<int>(n));
                 }
             } else if ([before isKindOfClass:[NSString class]]) {
@@ -874,6 +927,12 @@ bool updateSettings(Data& data, const std::string& group, const std::string& jso
                     valid = [after isEqualToString:@"Damage"] || [after isEqualToString:@"Shoot"];
                 if (valid && group == "pfmods" && [key isEqualToString:@"crosshair"])
                     valid = [@[@"Off", @"Small", @"No Crosshair"] containsObject:after];
+                if (valid && group == "pftracers" && [key isEqualToString:@"style"])
+                    valid = [@[@"Solid", @"Neon", @"Pulse", @"Rainbow", @"Flicker", @"Rope"] containsObject:after];
+                if (valid && group == "pftracers" && ([key isEqualToString:@"primary_color"] || [key isEqualToString:@"secondary_color"])) {
+                    const char* hex = [after UTF8String];
+                    valid = hex && hexColor(hex);
+                }
                 if (valid && group == "fisch" && [key isEqualToString:@"shake_method"])
                     valid = [@[@"Enter spam", @"Click", @"Both", @"Value your client sends"] containsObject:after];
                 if (valid && group == "fisch" && [key isEqualToString:@"reel_mode"])

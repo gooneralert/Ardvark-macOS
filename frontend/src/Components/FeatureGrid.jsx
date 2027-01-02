@@ -322,6 +322,7 @@ function SwitchSection({ section: base, read, write, flag, ctx }) {
                                             min={child.min}
                                             max={child.max}
                                             step={child.step}
+                                            jump={child.jump}
                                             unit={child.unit}
                                             value={read(child)}
                                             onChange={(next) => write(child, next)}

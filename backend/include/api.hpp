@@ -162,6 +162,8 @@ struct Client {
     std::mutex playersLock;
     std::shared_ptr<const std::vector<basepart::Data>> walls;
     std::shared_ptr<const std::vector<basepart::Data>> radarParts;
+    std::mutex pfTracerLock;
+    std::vector<pftracers::Shot> pfTracers;
     std::atomic<uintptr_t> game{0};
     std::atomic<uint64_t> epoch{0};
     std::atomic_bool input = false;

@@ -58,4 +58,12 @@ void silentStop();
 
 }
 
+namespace tracers {
+
+int run(bool background = false);
+// Live diagnostics for /pftracers/state.
+std::string state();
+
+}
+
 }
